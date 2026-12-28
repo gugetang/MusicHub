@@ -122,7 +122,7 @@ function markPlayingRows() {
 async function resolveStream(song) {
   if (song.stream) return song.stream;
   if (ONLINE.includes(song.source)) {
-    const data = await api('/api/resolve?source=' + encodeURIComponent(song.source) + '&id=' + encodeURIComponent(song.ref_id || song.id));
+    const data = await api('/api/resolve?source=' + encodeURIComponent(song.source) + '&id=' + encodeURIComponent(song.ref_id || song.id) + '&name=' + encodeURIComponent(song.title||'') + '&singer=' + encodeURIComponent(song.artist||''));
     if (data.error) throw new Error(data.error);
     if (!data.url) throw new Error('未配置解析源');
     song.stream = data.url;
@@ -664,7 +664,7 @@ $('#settings-form').addEventListener('submit', async e => {
         lx_source_script: f.lx_source_file.files[0] ? await f.lx_source_file.files[0].text() : undefined,
       }),
     });
-    toast('设置已保存');
+    toast('设置已保存'); f.lx_source_file.value='';
     state.loaded.openlist = false; state.loaded.discover = false; state.loaded.local = false;
     loadSettings();
   } catch (err) { toast(err.message); }
