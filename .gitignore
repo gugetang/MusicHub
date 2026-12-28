@@ -1,0 +1,6 @@
+/data/
+/music/
+*.db
+*.db-wal
+*.db-shm
+musichub
