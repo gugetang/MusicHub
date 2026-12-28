@@ -1,0 +1,185 @@
+:root{
+  --bg:#f5f5f7; --card:#fff; --text:#1d1d1f; --muted:#86868b; --line:#e5e5ea;
+  --accent:#fa2d48; --accent-dark:#d81f3a; --sidebar-w:240px; --player-h:84px;
+  --radius:14px; --shadow:0 2px 14px rgba(0,0,0,.06);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased}
+button{font:inherit;cursor:pointer;background:none;border:none;color:inherit}
+input{font:inherit}
+.muted{color:var(--muted)} .small{font-size:12px}
+#app{display:flex;min-height:100vh}
+
+/* 左导航 */
+#sidebar{width:var(--sidebar-w);flex:0 0 var(--sidebar-w);background:rgba(255,255,255,.82);backdrop-filter:saturate(180%) blur(20px);border-right:1px solid var(--line);padding:22px 14px;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
+.logo{font-size:22px;font-weight:800;letter-spacing:-.02em;padding:2px 10px 20px;display:flex;align-items:center;gap:9px}
+.logo-icon{width:34px;height:34px;border-radius:9px;background:linear-gradient(145deg,#fc5c7d,var(--accent));color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:19px}
+#side-nav{display:flex;flex-direction:column;gap:3px}
+.nav-item{display:flex;align-items:center;gap:11px;text-align:left;padding:10px 12px;border-radius:10px;font-size:15px;color:#333;transition:background .15s,color .15s}
+.nav-item:hover{background:#f0f0f3}
+.nav-item.active{background:#ffe9ed;color:var(--accent);font-weight:700}
+.nav-ico{width:20px;text-align:center;font-size:16px}
+.sidebar-foot{margin-top:auto;padding:12px 10px 2px;color:var(--muted);font-size:12px}
+
+/* 主区 */
+#main{flex:1;min-width:0;padding:34px 40px calc(var(--player-h) + 36px);max-width:1240px;margin:0 auto;width:100%}
+.view{display:none}.view.active{display:block;animation:fade .2s ease}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.view-title{font-size:34px;font-weight:800;letter-spacing:-.02em;margin-bottom:8px}
+.view-sub{color:var(--muted);margin-bottom:18px}
+.section-head{display:flex;align-items:center;justify-content:space-between;margin:28px 0 14px}
+.section-head h2{font-size:21px;font-weight:750}
+.text-btn{color:var(--accent);font-size:14px;font-weight:600}
+.empty{padding:38px 16px;text-align:center;color:var(--muted);grid-column:1/-1}
+.primary-btn{background:var(--accent);color:#fff;font-weight:650;padding:10px 20px;border-radius:999px;white-space:nowrap;transition:background .15s,transform .1s}
+.primary-btn:hover{background:var(--accent-dark)} .primary-btn:active{transform:scale(.97)}
+.primary-btn:disabled{opacity:.55;cursor:default}
+.ghost-btn{background:#fff;border:1px solid var(--line);padding:9px 16px;border-radius:999px;font-weight:600;white-space:nowrap}
+.ghost-btn:hover{border-color:#c9c9cf}
+.toolbar,.search-bar{display:flex;gap:10px;align-items:center;margin:16px 0 18px;flex-wrap:wrap}
+.toolbar input,.search-bar input{flex:1;min-width:180px;padding:11px 16px;border:1px solid var(--line);border-radius:999px;background:#fff;outline:none;font-size:15px}
+.toolbar input:focus,.search-bar input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(250,45,72,.14)}
+
+/* 专辑卡片 */
+.album-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:20px}
+.album-card{cursor:pointer}
+.album-cover{aspect-ratio:1;border-radius:var(--radius);background:linear-gradient(145deg,#f6c6ce,#e8e8ed);display:flex;align-items:center;justify-content:center;font-size:44px;color:#fff;overflow:hidden;box-shadow:var(--shadow);position:relative;transition:transform .18s}
+.album-card:hover .album-cover{transform:scale(1.025)}
+.album-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.album-name{font-weight:700;margin-top:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.album-meta{color:var(--muted);font-size:13px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 歌曲列表 */
+.card-list{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
+.song-row{display:flex;align-items:center;gap:13px;padding:11px 16px;border-bottom:1px solid #f0f0f3;cursor:pointer;transition:background .12s}
+.song-row:last-child{border-bottom:none}
+.song-row:hover{background:#fafafc}
+.song-row.playing{background:#fff2f4}
+.song-row.playing .song-title{color:var(--accent)}
+.song-cover{width:46px;height:46px;flex:0 0 46px;border-radius:8px;background:linear-gradient(145deg,#f6c6ce,#e8e8ed);display:flex;align-items:center;justify-content:center;color:#fff;font-size:19px;overflow:hidden;position:relative}
+.song-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.song-cover.folder{background:linear-gradient(145deg,#ffd98a,#f5b942)}
+.song-info{flex:1;min-width:0}
+.song-title{font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.song-sub{color:var(--muted);font-size:13px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.song-dur{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums;min-width:38px;text-align:right}
+.row-actions{display:flex;gap:4px;align-items:center}
+.mini-btn{width:32px;height:32px;border-radius:50%;color:var(--muted);font-size:17px;display:inline-flex;align-items:center;justify-content:center}
+.mini-btn:hover{background:#ffe9ed;color:var(--accent)}
+.mini-btn.danger:hover{background:#ffe9ed;color:var(--accent)}
+
+/* 来源徽标 */
+.badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap;line-height:1.6}
+.badge-local{background:#e9f7ee;color:#1a7f37}
+.badge-openlist{background:#e8f1fe;color:#1a56c4}
+.badge-netease{background:#ffe9ed;color:#d81f3a}
+.badge-qq{background:#e6f7e9;color:#12a150}
+.badge-kugou{background:#e8f4ff;color:#0b6bcb}
+.badge-kuwo{background:#fff4e0;color:#b96a00}
+.badge-migu{background:#f1eafe;color:#6d3fd4}
+.badge-default{background:#eeeef1;color:#555}
+
+/* 面包屑 */
+.breadcrumb{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:14px;font-size:14px}
+.crumb{color:var(--accent);font-weight:600;padding:4px 6px;border-radius:7px}
+.crumb:hover{background:#ffe9ed}
+.crumb-sep{color:var(--muted)}
+
+/* 歌单 */
+.playlist-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:18px}
+.playlist-card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:20px;cursor:pointer;position:relative;transition:transform .15s}
+.playlist-card:hover{transform:translateY(-2px)}
+.playlist-ico{width:52px;height:52px;border-radius:12px;background:linear-gradient(145deg,#fc5c7d,var(--accent));color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;margin-bottom:12px}
+.playlist-name{font-weight:750;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.playlist-count{color:var(--muted);font-size:13px;margin-top:3px}
+.playlist-del{position:absolute;top:12px;right:12px}
+
+/* 设置 */
+.settings-card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:26px;max-width:640px;margin-top:20px;display:flex;flex-direction:column;gap:14px}
+.settings-card h3{font-size:15px;margin-top:10px;padding-top:16px;border-top:1px solid var(--line)}
+.settings-card label{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600;color:#333}
+.settings-card input{padding:11px 14px;border:1px solid var(--line);border-radius:10px;outline:none;font-weight:400;background:#fbfbfc}
+.settings-card input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(250,45,72,.14);background:#fff}
+.settings-card .primary-btn{align-self:flex-start;margin-top:6px}
+
+/* 现在播放 */
+.now-wrap{display:grid;grid-template-columns:minmax(260px,380px) 1fr;gap:36px;margin-top:22px;align-items:start}
+.now-cover{aspect-ratio:1;border-radius:20px;background:linear-gradient(145deg,#fc8fa3,#e8e8ed);display:flex;align-items:center;justify-content:center;font-size:96px;color:#fff;overflow:hidden;position:relative;box-shadow:0 18px 44px rgba(0,0,0,.16)}
+.now-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.now-title{font-size:24px;font-weight:800;margin-top:20px}
+.now-artist{color:var(--muted);font-size:16px;margin:5px 0 10px}
+.lyrics-box,.queue-box{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:20px;margin-bottom:18px}
+.lyrics-head,.queue-head{font-weight:750;font-size:16px;margin-bottom:12px;display:flex;justify-content:space-between}
+.lyrics-body{text-align:center;padding:14px 0 6px}
+.lyric-line{font-size:17px;font-weight:650;line-height:2}
+.lyric-line.dim{color:var(--muted);font-weight:400;font-size:15px}
+#queue-list{max-height:420px;overflow:auto}
+#queue-list .song-row{padding-left:6px;padding-right:6px}
+
+/* 底部播放栏 */
+#player-bar{position:fixed;left:0;right:0;bottom:0;height:var(--player-h);background:rgba(255,255,255,.88);backdrop-filter:saturate(180%) blur(22px);border-top:1px solid var(--line);display:flex;align-items:center;gap:18px;padding:0 22px;z-index:50}
+.player-song{display:flex;align-items:center;gap:12px;width:280px;min-width:0;cursor:pointer}
+.player-cover{width:54px;height:54px;flex:0 0 54px;border-radius:9px;background:linear-gradient(145deg,#f6c6ce,#e8e8ed);display:flex;align-items:center;justify-content:center;color:#fff;font-size:22px;overflow:hidden;position:relative}
+.player-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.player-meta{min-width:0}
+.player-title{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.player-artist{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.player-center{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0}
+.player-controls{display:flex;align-items:center;gap:8px}
+.icon-btn{width:38px;height:38px;border-radius:50%;font-size:17px;display:inline-flex;align-items:center;justify-content:center;color:#333}
+.icon-btn:hover{background:#f0f0f3;color:var(--accent)}
+.icon-btn.on{color:var(--accent);background:#ffe9ed}
+.play-btn{width:46px;height:46px;border-radius:50%;background:var(--accent);color:#fff;font-size:18px;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(250,45,72,.35);transition:transform .1s}
+.play-btn:hover{transform:scale(1.06)}
+.progress-row{display:flex;align-items:center;gap:10px;width:min(560px,100%)}
+.time{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:34px;text-align:center}
+input[type=range]{-webkit-appearance:none;appearance:none;height:5px;border-radius:99px;background:#d9d9de;outline:none;cursor:pointer}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 1px 5px rgba(0,0,0,.3);border:1px solid #d9d9de}
+input[type=range]::-moz-range-thumb{width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 1px 5px rgba(0,0,0,.3);border:1px solid #d9d9de}
+#progress{flex:1}
+.player-right{display:flex;align-items:center;gap:8px;width:220px;justify-content:flex-end}
+.mode-label{font-size:12px;color:var(--muted);font-weight:650;white-space:nowrap}
+#volume{width:100px}
+.vol-ico{font-size:15px}
+
+/* 手机标签栏 */
+#tab-bar{display:none}
+
+/* 弹窗与 toast */
+#modal-mask{position:fixed;inset:0;background:rgba(0,0,0,.38);backdrop-filter:blur(4px);z-index:100;display:flex;align-items:center;justify-content:center;padding:18px}
+#modal-mask[hidden]{display:none}
+#modal{background:#fff;border-radius:18px;width:min(420px,100%);max-height:82vh;overflow:auto;padding:20px;box-shadow:0 24px 60px rgba(0,0,0,.25)}
+.modal-head{display:flex;justify-content:space-between;align-items:center;font-size:18px;font-weight:800}
+.modal-song{margin:8px 0 14px;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.modal-list{display:flex;flex-direction:column}
+.modal-item{display:flex;justify-content:space-between;align-items:center;text-align:left;padding:13px 10px;border-bottom:1px solid #f0f0f3;border-radius:8px;font-weight:600}
+.modal-item:hover{background:#fff2f4;color:var(--accent)}
+.modal-create{margin:16px 0 0}
+#toast{position:fixed;left:50%;bottom:calc(var(--player-h) + 22px);transform:translateX(-50%);background:rgba(29,29,31,.92);color:#fff;padding:12px 20px;border-radius:999px;font-size:14px;font-weight:600;z-index:200;max-width:88vw;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+#toast[hidden]{display:none}
+
+/* 手机端 <=768px：底部标签栏 + 迷你播放器 */
+@media (max-width:768px){
+  #sidebar{display:none}
+  #main{padding:22px 16px 176px}
+  .view-title{font-size:27px}
+  .album-grid{grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:14px}
+  .now-wrap{grid-template-columns:1fr;gap:22px}
+  .now-cover{max-width:320px;margin:0 auto;width:100%}
+  .song-dur{display:none}
+  #player-bar{bottom:58px;height:62px;padding:0 12px;gap:10px;background:rgba(255,255,255,.94)}
+  .player-song{width:auto;flex:1}
+  .player-cover{width:44px;height:44px;flex-basis:44px}
+  #player-badge{display:none}
+  .player-center{flex:0 0 auto}
+  .player-controls{gap:2px}
+  #mode-btn,.progress-row{display:none}
+  .play-btn{width:42px;height:42px}
+  .player-right{display:none}
+  #tab-bar{display:flex;position:fixed;left:0;right:0;bottom:0;height:58px;padding-bottom:env(safe-area-inset-bottom);background:rgba(255,255,255,.94);backdrop-filter:saturate(180%) blur(20px);border-top:1px solid var(--line);z-index:60}
+  .tab-item{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10px;color:var(--muted);font-weight:600}
+  .tab-item span{font-size:18px;line-height:1}
+  .tab-item.active{color:var(--accent)}
+  #toast{bottom:142px}
+}

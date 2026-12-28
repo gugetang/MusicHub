@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>MusicHub</title>
+<meta name="theme-color" content="#fa2d48">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="MusicHub">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <!-- 左侧导航（桌面） -->
+  <aside id="sidebar">
+    <div class="logo"><span class="logo-icon">♪</span> MusicHub</div>
+    <nav id="side-nav">
+      <button class="nav-item" data-view="now"><span class="nav-ico">▶</span>现在播放</button>
+      <button class="nav-item active" data-view="discover"><span class="nav-ico">◎</span>发现音乐</button>
+      <button class="nav-item" data-view="search"><span class="nav-ico">⌕</span>聚合搜索</button>
+      <button class="nav-item" data-view="local"><span class="nav-ico">♫</span>本地音乐</button>
+      <button class="nav-item" data-view="openlist"><span class="nav-ico">☁</span>OpenList云端</button>
+      <button class="nav-item" data-view="playlists"><span class="nav-ico">☰</span>我的歌单</button>
+      <button class="nav-item" data-view="settings"><span class="nav-ico">⚙</span>设置</button>
+    </nav>
+    <div class="sidebar-foot">MusicHub · 聚合播放</div>
+  </aside>
+
+  <!-- 主区 -->
+  <main id="main">
+    <!-- 现在播放 -->
+    <section class="view" id="view-now">
+      <h1 class="view-title">现在播放</h1>
+      <div class="now-wrap">
+        <div class="now-left">
+          <div class="now-cover" id="now-cover"><span id="now-cover-fallback">♪</span><img id="now-cover-img" alt="" hidden></div>
+          <div class="now-title" id="now-title">未在播放</div>
+          <div class="now-artist" id="now-artist">从发现、搜索或本地音乐中选一首歌</div>
+          <div id="now-badge"></div>
+        </div>
+        <div class="now-right">
+          <div class="lyrics-box">
+            <div class="lyrics-head">歌词</div>
+            <div class="lyrics-body" id="lyrics-body">
+              <p class="lyric-line dim">暂无歌词</p>
+              <p class="lyric-line">♪ ♪ ♪</p>
+              <p class="lyric-line dim">播放歌曲后，歌词将显示在这里</p>
+            </div>
+          </div>
+          <div class="queue-box">
+            <div class="queue-head"><span>播放队列</span><span id="queue-count" class="muted"></span></div>
+            <div id="queue-list" class="song-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 发现音乐 -->
+    <section class="view active" id="view-discover">
+      <h1 class="view-title">发现音乐</h1>
+      <div class="section-head"><h2>专辑</h2><button class="text-btn" id="discover-refresh">刷新</button></div>
+      <div id="album-grid" class="album-grid"><div class="empty">加载中…</div></div>
+      <div class="section-head"><h2>本地歌曲</h2></div>
+      <div id="discover-songs" class="song-list card-list"><div class="empty">加载中…</div></div>
+    </section>
+
+    <!-- 聚合搜索 -->
+    <section class="view" id="view-search">
+      <h1 class="view-title">聚合搜索</h1>
+      <p class="view-sub">网易云 · QQ音乐 · 酷狗 · 酷我 · 咪咕</p>
+      <form class="search-bar" id="search-form">
+        <input id="search-input" type="search" placeholder="搜索歌曲、歌手、专辑…" autocomplete="off">
+        <button type="submit" class="primary-btn">搜索</button>
+      </form>
+      <div id="search-results" class="song-list card-list"><div class="empty">输入关键词，聚合搜索各大平台</div></div>
+    </section>
+
+    <!-- 本地音乐 -->
+    <section class="view" id="view-local">
+      <h1 class="view-title">本地音乐</h1>
+      <div class="toolbar">
+        <input id="local-filter" type="search" placeholder="过滤本地歌曲…" autocomplete="off">
+        <button class="primary-btn" id="scan-btn">扫描音乐库</button>
+      </div>
+      <div id="local-songs" class="song-list card-list"><div class="empty">加载中…</div></div>
+    </section>
+
+    <!-- OpenList 云端 -->
+    <section class="view" id="view-openlist">
+      <h1 class="view-title">OpenList云端</h1>
+      <div class="breadcrumb" id="openlist-breadcrumb"></div>
+      <div class="toolbar">
+        <button class="ghost-btn" id="openlist-up">← 上级目录</button>
+        <button class="ghost-btn" id="openlist-refresh">刷新</button>
+        <span class="muted" id="openlist-path-label">/</span>
+      </div>
+      <div id="openlist-list" class="song-list card-list"><div class="empty">加载中…</div></div>
+    </section>
+
+    <!-- 我的歌单 -->
+    <section class="view" id="view-playlists">
+      <h1 class="view-title">我的歌单</h1>
+      <form class="search-bar" id="playlist-create-form">
+        <input id="playlist-name-input" type="text" placeholder="新歌单名称…" autocomplete="off" maxlength="80">
+        <button type="submit" class="primary-btn">新建歌单</button>
+      </form>
+      <div id="playlist-list" class="playlist-grid"><div class="empty">加载中…</div></div>
+      <div id="playlist-detail" hidden>
+        <div class="section-head">
+          <h2 id="playlist-detail-title"></h2>
+          <button class="text-btn" id="playlist-detail-close">返回歌单列表</button>
+        </div>
+        <div id="playlist-detail-songs" class="song-list card-list"></div>
+      </div>
+    </section>
+
+    <!-- 设置 -->
+    <section class="view" id="view-settings">
+      <h1 class="view-title">设置</h1>
+      <form id="settings-form" class="settings-card">
+        <label>本地音乐目录<input name="music_dir" type="text" placeholder="/music" autocomplete="off"></label>
+        <h3>OpenList</h3>
+        <label>OpenList 地址<input name="openlist_url" type="url" placeholder="https://example.com" autocomplete="off"></label>
+        <label>OpenList 用户名<input name="openlist_username" type="text" autocomplete="off"></label>
+        <label>OpenList 密码<input name="openlist_password" type="password" placeholder="留空表示不修改" autocomplete="new-password"></label>
+        <h3>Subsonic</h3>
+        <label>Subsonic 用户名<input name="subsonic_username" type="text" autocomplete="off"></label>
+        <label>Subsonic 密码<input name="subsonic_password" type="password" placeholder="留空表示不修改" autocomplete="new-password"></label>
+        <h3>聚合解析</h3>
+        <label>解析源 URL 模板<input name="resolve_url_template" type="text" placeholder="https://…/{source}/{id}" autocomplete="off"></label>
+        <p class="muted small">密码留空表示不修改；已设置的密码不会回显。</p>
+        <button type="submit" class="primary-btn" id="settings-save">保存设置</button>
+      </form>
+    </section>
+  </main>
+</div>
+
+<!-- 底部播放栏（桌面）/ 迷你播放器（手机） -->
+<footer id="player-bar">
+  <div class="player-song" id="player-song">
+    <div class="player-cover"><span>♪</span><img id="player-cover-img" alt="" hidden></div>
+    <div class="player-meta">
+      <div class="player-title" id="player-title">未在播放</div>
+      <div class="player-artist" id="player-artist">MusicHub</div>
+    </div>
+    <span id="player-badge"></span>
+  </div>
+  <div class="player-center">
+    <div class="player-controls">
+      <button class="icon-btn" id="mode-btn" title="播放模式：顺序播放" aria-label="播放模式">⇄</button>
+      <button class="icon-btn" id="prev-btn" title="上一首" aria-label="上一首">⏮</button>
+      <button class="play-btn" id="play-btn" title="播放/暂停" aria-label="播放/暂停">▶</button>
+      <button class="icon-btn" id="next-btn" title="下一首" aria-label="下一首">⏭</button>
+    </div>
+    <div class="progress-row">
+      <span class="time" id="time-current">0:00</span>
+      <input type="range" id="progress" min="0" max="1000" value="0" aria-label="播放进度">
+      <span class="time" id="time-duration">0:00</span>
+    </div>
+  </div>
+  <div class="player-right">
+    <span class="mode-label" id="mode-label">顺序</span>
+    <span class="vol-ico">🔊</span>
+    <input type="range" id="volume" min="0" max="100" value="80" aria-label="音量">
+  </div>
+</footer>
+
+<!-- 手机端底部标签栏 -->
+<nav id="tab-bar">
+  <button class="tab-item" data-view="now"><span>▶</span>现在播放</button>
+  <button class="tab-item active" data-view="discover"><span>◎</span>发现</button>
+  <button class="tab-item" data-view="search"><span>⌕</span>搜索</button>
+  <button class="tab-item" data-view="local"><span>♫</span>本地</button>
+  <button class="tab-item" data-view="openlist"><span>☁</span>云端</button>
+  <button class="tab-item" data-view="playlists"><span>☰</span>歌单</button>
+  <button class="tab-item" data-view="settings"><span>⚙</span>设置</button>
+</nav>
+
+<!-- 加入歌单弹窗 -->
+<div id="modal-mask" hidden>
+  <div id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-head"><span id="modal-title">加入歌单</span><button class="icon-btn" id="modal-close" aria-label="关闭">✕</button></div>
+    <div class="modal-song muted" id="modal-song"></div>
+    <div id="modal-playlists" class="modal-list"></div>
+    <form class="search-bar modal-create" id="modal-create-form">
+      <input id="modal-new-name" type="text" placeholder="新建歌单并加入…" maxlength="80" autocomplete="off">
+      <button type="submit" class="primary-btn">新建</button>
+    </form>
+  </div>
+</div>
+
+<div id="toast" hidden></div>
+<audio id="audio" preload="metadata"></audio>
+<script src="app.js"></script>
+</body>
+</html>
