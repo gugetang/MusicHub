@@ -131,8 +131,11 @@
         <h3>Subsonic</h3>
         <label>Subsonic 用户名<input name="subsonic_username" type="text" autocomplete="off"></label>
         <label>Subsonic 密码<input name="subsonic_password" type="password" placeholder="留空表示不修改" autocomplete="new-password"></label>
-        <h3>聚合解析</h3>
-        <label>解析源 URL 模板<input name="resolve_url_template" type="text" placeholder="https://…/{source}/{id}" autocomplete="off"></label>
+        <h3>聚合解析（LX 音源）</h3>
+        <label>LX 音源脚本 URL<input name="lx_source_url" type="url" placeholder="https://…/latest.js" autocomplete="off"></label>
+        <label>或上传音源文件<input name="lx_source_file" type="file" accept=".js"></label>
+        <p class="muted small" id="lx-file-state"></p>
+        <label>解析源 URL 模板（备用）<input name="resolve_url_template" type="text" placeholder="https://…/{source}/{id}" autocomplete="off"></label>
         <p class="muted small">密码留空表示不修改；已设置的密码不会回显。</p>
         <button type="submit" class="primary-btn" id="settings-save">保存设置</button>
       </form>

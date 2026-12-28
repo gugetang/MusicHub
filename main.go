@@ -147,8 +147,16 @@ func main() {
 	mux.HandleFunc("/api/resolve", func(w http.ResponseWriter, r *http.Request) {
 		source := r.URL.Query().Get("source")
 		id := r.URL.Query().Get("id")
-		tpl := store.getSetting("resolve_url_template", envOr("RESOLVE_URL_TEMPLATE", ""))
-		u, err := resolvePlayURL(tpl, source, id)
+		var u string
+		var err error
+		if script := store.getSetting("lx_source_script", ""); script != "" {
+			u, err = resolveLXScript(script, source, id)
+		} else if scriptURL := store.getSetting("lx_source_url", envOr("LX_SOURCE_URL", "")); scriptURL != "" {
+			u, err = resolveLX(scriptURL, source, id)
+		} else {
+			tpl := store.getSetting("resolve_url_template", envOr("RESOLVE_URL_TEMPLATE", ""))
+			u, err = resolvePlayURL(tpl, source, id)
+		}
 		if err != nil {
 			writeJSON(w, 400, map[string]string{"error": err.Error()})
 			return
@@ -245,6 +253,8 @@ func main() {
 				"subsonic_username":     store.getSetting("subsonic_username", "admin"),
 				"subsonic_password_set": store.getSetting("subsonic_password", "") != "",
 				"resolve_url_template":  store.getSetting("resolve_url_template", envOr("RESOLVE_URL_TEMPLATE", "")),
+				"lx_source_url":         store.getSetting("lx_source_url", envOr("LX_SOURCE_URL", "")),
+				"lx_source_file_set":    store.getSetting("lx_source_script", "") != "",
 			})
 			return
 		}
@@ -254,7 +264,7 @@ func main() {
 				writeJSON(w, 400, map[string]string{"error": err.Error()})
 				return
 			}
-			for _, k := range []string{"music_dir", "openlist_url", "openlist_username", "subsonic_username", "resolve_url_template"} {
+			for _, k := range []string{"music_dir", "openlist_url", "openlist_username", "subsonic_username", "resolve_url_template", "lx_source_url", "lx_source_script"} {
 				if v, ok := body[k]; ok {
 					store.setSetting(k, v)
 				}
