@@ -147,6 +147,8 @@ func main() {
 	mux.HandleFunc("/api/resolve", func(w http.ResponseWriter, r *http.Request) {
 		source := r.URL.Query().Get("source")
 		id := r.URL.Query().Get("id")
+		lxSongName = r.URL.Query().Get("name")
+		lxSongSinger = r.URL.Query().Get("singer")
 		var u string
 		var err error
 		if script := store.getSetting("lx_source_script", ""); script != "" {
