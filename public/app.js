@@ -641,6 +641,8 @@ async function loadSettings() {
     f.subsonic_password.value = '';
     f.subsonic_password.placeholder = d.subsonic_password_set ? '已设置，留空表示不修改' : '未设置';
     f.resolve_url_template.value = d.resolve_url_template || '';
+    f.lx_source_url.value = d.lx_source_url || '';
+    document.querySelector('#lx-file-state').textContent = d.lx_source_file_set ? '已上传音源文件（优先于 URL）' : '';
   } catch (e) { toast(e.message); }
 }
 $('#settings-form').addEventListener('submit', async e => {
@@ -658,6 +660,8 @@ $('#settings-form').addEventListener('submit', async e => {
         subsonic_username: f.subsonic_username.value.trim(),
         subsonic_password: f.subsonic_password.value, // 空 = 不改
         resolve_url_template: f.resolve_url_template.value.trim(),
+        lx_source_url: f.lx_source_url.value.trim(),
+        lx_source_script: f.lx_source_file.files[0] ? await f.lx_source_file.files[0].text() : undefined,
       }),
     });
     toast('设置已保存');
