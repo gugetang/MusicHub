@@ -47,11 +47,8 @@ services:
       - ./data:/data
       - ./music:/music
     environment:
-      # PORT: "9528"  # 监听端口，默认 9528
+      PORT: "9528"  # 监听端口，默认 9528
       # MUSIC_DIR: "/music"  # 本地音乐目录
-      # OPENLIST_URL: "http://192.168.1.1:5244"  # OpenList 地址，也可在网页设置里填
-      # OPENLIST_USERNAME: "admin"
-      # OPENLIST_PASSWORD: "change-me"
       # SUBSONIC_USERNAME: "admin"  # Subsonic 用户名
       # SUBSONIC_PASSWORD: "change-me"  # Subsonic 密码，不设则 Subsonic 接口不可用
       # RESOLVE_URL_TEMPLATE: "https://example.com/resolve?source={source}&id={id}"  # 聚合搜索播放解析接口
@@ -88,9 +85,6 @@ PORT=9528 DATA_DIR=./data MUSIC_DIR=./music ./musichub
 | `PORT` | `9528` | 监听端口 |
 | `DATA_DIR` | `./data` | 数据目录（SQLite） |
 | `MUSIC_DIR` | `./music` | 本地音乐目录 |
-| `OPENLIST_URL` | 空 | OpenList 地址（也可在网页设置） |
-| `OPENLIST_USERNAME` | 空 | OpenList 账号 |
-| `OPENLIST_PASSWORD` | 空 | OpenList 密码 |
 | `SUBSONIC_USERNAME` | `admin` | Subsonic 用户名 |
 | `SUBSONIC_PASSWORD` | 空 | Subsonic 密码，不设接口不可用 |
 | `RESOLVE_URL_TEMPLATE` | 空 | 聚合搜索播放解析接口模板，含 `{source}` `{id}` |
