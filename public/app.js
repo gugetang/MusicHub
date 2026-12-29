@@ -7,7 +7,6 @@ const icoDownload = svgIco('<path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M4.5 19.
 const icoUpload = svgIco('<path d="M7 18.5a4.5 4.5 0 1 1 .6-8.96A6 6 0 0 1 19.3 11 3.8 3.8 0 0 1 18.5 18.5H7z"/><path d="M12 12v7m0-7L9.5 14.5M12 12l2.5 2.5"/>');
 const icoPlus = svgIco('<path d="M12 5v14M5 12h14"/>');
 const icoShare = svgIco('<circle cx="6" cy="12" r="2.5"/><circle cx="17" cy="5.5" r="2.5"/><circle cx="17" cy="18.5" r="2.5"/><path d="M8.2 10.8l6.6-4M8.2 13.2l6.6 4"/>');
-const icoCache = svgIco('<path d="M12 4v10m0 0l-4-4m4 4l4-4"/><path d="M4.5 17.5h15v2.5h-15z"/>');
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const audio = $('#audio'); // 全局唯一，常驻
@@ -184,7 +183,6 @@ function songRow(song, opts) {
     + '<button class="mini-btn up-btn" title="上传到云盘" aria-label="上传到云盘">' + icoUpload + '</button>'
     + '<button class="mini-btn add-btn" title="加入歌单" aria-label="加入歌单">' + icoPlus + '</button>'
     + '<button class="mini-btn share-btn" title="分享" aria-label="分享">' + icoShare + '</button>'
-    + '<button class="mini-btn cache-btn" title="离线缓存" aria-label="离线缓存">' + icoCache + '</button>'
     + (opts.removable ? '<button class="mini-btn danger remove-btn" title="从歌单移除" aria-label="从歌单移除">✕</button>' : '')
     + '</span>';
   row.addEventListener('click', () => { if (opts.onPlay) opts.onPlay(); });
@@ -197,9 +195,6 @@ function songRow(song, opts) {
   $('.dl-btn', row).addEventListener('click', e => { e.stopPropagation(); downloadSong(song, e.currentTarget); });
   $('.up-btn', row).addEventListener('click', e => { e.stopPropagation(); uploadSong(song, e.currentTarget); });
   $('.share-btn', row).addEventListener('click', e => { e.stopPropagation(); openShareModal({ kind: 'song', song }); });
-  const cacheBtn = $('.cache-btn', row);
-  if (offlineKeys.has(songKey(song))) cacheBtn.classList.add('cache-on');
-  cacheBtn.addEventListener('click', e => { e.stopPropagation(); cacheSongOffline(song, cacheBtn); });
   const rm = $('.remove-btn', row);
   if (rm) rm.addEventListener('click', e => { e.stopPropagation(); if (opts.onRemove) opts.onRemove(rm); });
   return row;
@@ -1274,9 +1269,12 @@ async function toggleFav(song, btn) {
       ref_id: String(song.ref_id || song.id || ''),
       mvid: song.mvid || '', duration: Number(song.duration) || 0,
     })});
-    if (d.favorite) { favKeys.add(key); toast('已收藏'); adjustFavCount(1); }
-    else {
+    if (d.favorite) {
+      favKeys.add(key); toast('已收藏'); adjustFavCount(1);
+      cacheFavoriteOffline(song); // 后台自动离线缓存，不阻塞收藏；失败只提示不影响收藏状态
+    } else {
       favKeys.delete(key); toast('已取消收藏'); adjustFavCount(-1);
+      await removeOfflineCache(song); // 取消收藏同步删离线缓存（缓存下载中则标记取消，不落盘）
       if (state.playlistId === 'favorites') {
         const list = $('#playlist-detail-songs');
         const row = list.querySelector('.song-row[data-fav-key="' + CSS.escape(key) + '"]');
@@ -2399,7 +2397,8 @@ async function applyEQ(userGesture) {
 }
 audio.addEventListener('play', () => { if (eqGraphReady && eqCtx && eqCtx.state === 'suspended') eqCtx.resume().catch(() => {}); });
 
-/* ---------- 离线缓存：IndexedDB 存音频 blob 本身（直链过期不影响） ---------- */
+/* ---------- 离线缓存：收藏后自动缓存到 IndexedDB（存音频 blob 本身，直链过期不影响）；
+   取消收藏同步删除。无单独缓存按钮，播放优先离线。 ---------- */
 const offlineKeys = new Set();
 const offlineBlobURLs = new Map();
 let offlineDBPromise = null;
@@ -2466,35 +2465,52 @@ async function fetchSongBlob(song) {
   return blob;
 }
 const offlinePending = new Set();
-async function cacheSongOffline(song, btn) {
-  if (!requireLogin('登录后离线缓存')) return;
+/* 期望状态：收藏=true / 取消收藏=false。下载途中取消收藏只改期望，下载完不落盘；
+   途中再收藏则照常落盘，避免收藏/取消竞态留下孤儿缓存或误删。 */
+const offlineDesired = new Map();
+async function deleteOfflineRecord(key) {
+  const store = await offlineStore('readwrite');
+  await idbReq(store.delete(key));
+  offlineKeys.delete(key);
+  if (offlineBlobURLs.has(key)) { URL.revokeObjectURL(offlineBlobURLs.get(key)); offlineBlobURLs.delete(key); }
+}
+/* 收藏成功后后台自动缓存：不阻塞、不抛错，失败如实提示但不影响收藏状态 */
+async function cacheFavoriteOffline(song) {
   const key = songKey(song);
-  if (offlinePending.has(key)) return;
+  offlineDesired.set(key, true);
+  if (offlineKeys.has(key) || offlinePending.has(key)) return;
   offlinePending.add(key);
-  if (btn) btn.disabled = true;
   try {
-    if (offlineKeys.has(key)) {
-      const store = await offlineStore('readwrite');
-      await idbReq(store.delete(key));
-      offlineKeys.delete(key);
-      if (offlineBlobURLs.has(key)) { URL.revokeObjectURL(offlineBlobURLs.get(key)); offlineBlobURLs.delete(key); }
-      toast('已移除离线缓存「' + song.title + '」');
-    } else {
-      toast('正在缓存「' + song.title + '」…');
-      const blob = await fetchSongBlob(song);
-      const store = await offlineStore('readwrite');
-      await idbReq(store.put({ key, song: stableSong(song), blob, size: blob.size, time: Date.now() }));
-      offlineKeys.add(key);
-      toast('已离线缓存「' + song.title + '」（' + fmtSize(blob.size) + '）');
-    }
-    $$('.song-row[data-song-key="' + CSS.escape(key) + '"] .cache-btn').forEach(b => b.classList.toggle('cache-on', offlineKeys.has(key)));
-    renderOfflineList();
+    toast('正在离线缓存「' + song.title + '」…');
+    const blob = await fetchSongBlob(song);
+    if (offlineDesired.get(key) !== true) return; // 已取消收藏：不落盘
+    const store = await offlineStore('readwrite');
+    await idbReq(store.put({ key, song: stableSong(song), blob, size: blob.size, time: Date.now() }));
+    offlineKeys.add(key);
+    if (offlineDesired.get(key) !== true) { await deleteOfflineRecord(key); return; } // 落盘瞬间取消收藏
+    toast('已离线缓存「' + song.title + '」（' + fmtSize(blob.size) + '）');
   } catch (e) {
-    const quota = e && (e.name === 'QuotaExceededError' || /quota/i.test(errText(e)));
-    toast(quota ? '离线缓存空间不足，请清除部分缓存' : errText(e));
+    if (offlineDesired.get(key) === true) {
+      const quota = e && (e.name === 'QuotaExceededError' || /quota/i.test(errText(e)));
+      toast(quota ? '离线缓存空间不足，请在「我的」清除部分缓存（收藏已保存）'
+        : '离线缓存失败：' + errText(e) + '（收藏已保存）');
+    }
   } finally {
     offlinePending.delete(key);
-    if (btn && btn.isConnected) btn.disabled = false;
+    renderOfflineList();
+  }
+}
+/* 取消收藏同步删除离线缓存；下载中只标记取消（下载完不落盘），不等待下载 */
+async function removeOfflineCache(song) {
+  const key = songKey(song);
+  offlineDesired.set(key, false);
+  if (offlinePending.has(key)) return;
+  if (!offlineKeys.has(key)) return;
+  try {
+    await deleteOfflineRecord(key);
+    renderOfflineList();
+  } catch (e) {
+    toast('离线缓存删除失败：' + errText(e));
   }
 }
 async function renderOfflineList() {
@@ -2507,8 +2523,8 @@ async function renderOfflineList() {
   } catch (e) { info.textContent = '当前浏览器不支持离线缓存'; return; }
   recs.sort((a, b) => (b.time || 0) - (a.time || 0));
   const total = recs.reduce((n, r) => n + (Number(r.size) || 0), 0);
-  info.textContent = '已缓存 ' + recs.length + ' 首 · ' + (fmtSize(total) || '0 B');
-  list.innerHTML = recs.length ? '' : '<div class="empty">暂无离线缓存，点歌曲旁的缓存按钮添加</div>';
+  info.textContent = '收藏的歌自动离线缓存 · 已缓存 ' + recs.length + ' 首 · ' + (fmtSize(total) || '0 B');
+  list.innerHTML = recs.length ? '' : '<div class="empty">暂无离线缓存，收藏歌曲后自动缓存</div>';
   const songs = recs.map(r => norm(r.song, r.song && r.song.source));
   songs.forEach((song, i) => {
     const row = songRow(song, { onPlay: () => playFromList(songs, i) });
@@ -2525,33 +2541,10 @@ if (offlineClearBtn) offlineClearBtn.addEventListener('click', async () => {
     offlineKeys.clear();
     offlineBlobURLs.forEach(u => URL.revokeObjectURL(u));
     offlineBlobURLs.clear();
-    $$('.cache-btn.cache-on').forEach(b => b.classList.remove('cache-on'));
     renderOfflineList();
     toast('离线缓存已清除');
   } catch (e) { toast(errText(e)); }
 });
-const playlistCacheBtn = $('#playlist-cache-btn');
-if (playlistCacheBtn) playlistCacheBtn.addEventListener('click', async () => {
-  if (!requireLogin('登录后离线缓存')) return;
-  const songs = (state.playlistSongs || []).filter(sg => !offlineKeys.has(songKey(sg)));
-  if (!songs.length) { toast('歌单歌曲都已缓存'); return; }
-  playlistCacheBtn.disabled = true;
-  let ok = 0, fail = 0;
-  for (const sg of songs) {
-    try {
-      const blob = await fetchSongBlob(sg);
-      const store = await offlineStore('readwrite');
-      await idbReq(store.put({ key: songKey(sg), song: stableSong(sg), blob, size: blob.size, time: Date.now() }));
-      offlineKeys.add(songKey(sg)); ok++;
-    } catch (e) { fail++; }
-    playlistCacheBtn.textContent = '缓存中 ' + (ok + fail) + '/' + songs.length;
-  }
-  playlistCacheBtn.disabled = false;
-  playlistCacheBtn.textContent = '缓存全部';
-  renderOfflineList();
-  toast('离线缓存完成：成功 ' + ok + ' 首' + (fail ? '，失败 ' + fail + ' 首' : ''));
-});
-
 /* ---------- 歌单导入 ---------- */
 function openImportModal() {
   if (!requireLogin('登录后导入歌单')) return;

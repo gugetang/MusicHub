@@ -566,7 +566,6 @@ html[data-theme="dark"] #player-bar{background:rgba(24,24,29,.9)}
 .share-item-main{min-width:0}
 .share-item-title{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cached-badge{color:var(--accent);font-size:12px;font-weight:800}
-.mini-btn.cache-on{color:var(--accent)}
 @media (max-width:640px){.eq-bands{gap:6px}.eq-band{min-width:44px}#share-page{padding:20px 12px 120px}}
 .share-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 2px;border-bottom:1px solid var(--line)}
 .share-row:last-child{border-bottom:none}
