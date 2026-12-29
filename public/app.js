@@ -1,5 +1,6 @@
 'use strict';
 /* MusicHub 前端：原生 JS，无构建。audio 常驻 DOM，切视图不销毁、不中断播放。 */
+const favKeys = new Set();
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const audio = $('#audio'); // 全局唯一，常驻
@@ -731,7 +732,6 @@ async function uploadSong(song) {
 }
 
 /* ---------- 收藏 ---------- */
-const favKeys = new Set();
 function favKey(song) { return song.source + '|' + (song.ref_id || song.id || '') + '|' + song.title; }
 function isFav(song) { return favKeys.has(favKey(song)); }
 async function refreshFavKeys() {
