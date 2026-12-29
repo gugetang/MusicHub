@@ -1,6 +1,11 @@
 'use strict';
 /* MusicHub 前端：原生 JS，无构建。audio 常驻 DOM，切视图不销毁、不中断播放。 */
 const favKeys = new Set();
+const svgIco = p => '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + p + '</svg>';
+const icoHeart = svgIco('<path d="M12 20.5C7 16.5 3.5 13.3 3.5 9.6 3.5 7 5.5 5 8 5c1.6 0 3.1.8 4 2.1C12.9 5.8 14.4 5 16 5c2.5 0 4.5 2 4.5 4.6 0 3.7-3.5 6.9-8.5 10.9z"/>');
+const icoDownload = svgIco('<path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M4.5 19.5h15"/>');
+const icoUpload = svgIco('<path d="M7 18.5a4.5 4.5 0 1 1 .6-8.96A6 6 0 0 1 19.3 11 3.8 3.8 0 0 1 18.5 18.5H7z"/><path d="M12 12v7m0-7L9.5 14.5M12 12l2.5 2.5"/>');
+const icoPlus = svgIco('<path d="M12 5v14M5 12h14"/>');
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const audio = $('#audio'); // 全局唯一，常驻
@@ -89,15 +94,14 @@ function songRow(song, opts) {
   row.className = 'song-row' + (isCurrent(song) ? ' playing' : '');
   row.innerHTML = coverHTML(song)
     + '<div class="song-info"><div class="song-title">' + esc(song.title) + '</div>'
-    + '<div class="song-sub">' + esc(song.artist) + (song.album ? ' · ' + esc(song.album) : '') + '</div></div>'
-    + badge(song.source)
+    + '<div class="song-sub">' + badge(song.source) + '<span>' + esc(song.artist) + (song.album ? ' · ' + esc(song.album) : '') + '</span></div></div>'
     + '<span class="song-dur">' + (song.duration ? fmt(song.duration) : '') + '</span>'
     + '<span class="row-actions">'
-    + (song.mvid ? '<button class="mini-btn mv-btn" title="MV" aria-label="MV">MV</button>' : '')
-    + '<button class="mini-btn fav-btn" title="收藏" aria-label="收藏">♡</button>'
-    + '<button class="mini-btn dl-btn" title="下载" aria-label="下载">⬇</button>'
-    + '<button class="mini-btn up-btn" title="上传到云盘" aria-label="上传到云盘">☁</button>'
-    + '<button class="mini-btn add-btn" title="加入歌单" aria-label="加入歌单">＋</button>'
+    + (song.mvid ? '<button class="mini-btn mv-btn" title="MV" aria-label="MV">▶</button>' : '')
+    + '<button class="mini-btn fav-btn" title="收藏" aria-label="收藏">' + icoHeart + '</button>'
+    + '<button class="mini-btn dl-btn" title="下载" aria-label="下载">' + icoDownload + '</button>'
+    + '<button class="mini-btn up-btn" title="上传到云盘" aria-label="上传到云盘">' + icoUpload + '</button>'
+    + '<button class="mini-btn add-btn" title="加入歌单" aria-label="加入歌单">' + icoPlus + '</button>'
     + (opts.removable ? '<button class="mini-btn danger remove-btn" title="从歌单移除" aria-label="从歌单移除">✕</button>' : '')
     + '</span>';
   row.addEventListener('click', () => { if (opts.onPlay) opts.onPlay(); });
@@ -105,7 +109,7 @@ function songRow(song, opts) {
   const mvBtn = $('.mv-btn', row);
   if (mvBtn) mvBtn.addEventListener('click', e => { e.stopPropagation(); playMV(song); });
   const favBtn = $('.fav-btn', row);
-  if (isFav(song)) { favBtn.textContent = '♥'; favBtn.classList.add('fav-on'); }
+  if (isFav(song)) favBtn.classList.add('fav-on');
   favBtn.addEventListener('click', e => { e.stopPropagation(); toggleFav(song, favBtn); });
   $('.dl-btn', row).addEventListener('click', e => { e.stopPropagation(); downloadSong(song); });
   $('.up-btn', row).addEventListener('click', e => { e.stopPropagation(); uploadSong(song); });
@@ -379,35 +383,45 @@ function switchView(view) {
 $$('.nav-item,.tab-item').forEach(b => b.addEventListener('click', () => switchView(b.dataset.view)));
 
 /* ---------- 发现 ---------- */
-async function loadDiscover() {
+async function loadDiscover(chart) {
+  chart = chart || 'hot';
   const grid = $('#album-grid'), list = $('#discover-songs');
+  list.innerHTML = '<div class="empty">加载中…</div>';
   try {
-    const [albumsData, songsData] = await Promise.all([api('/api/albums'), api('/api/songs')]);
+    const [plsData, songsData] = await Promise.all([
+      api('/api/discover/playlists').catch(() => ({ playlists: [] })),
+      api('/api/discover?chart=' + chart),
+    ]);
     state.loaded.discover = true;
-    const albums = albumsData.albums || [];
-    grid.innerHTML = albums.length ? '' : '<div class="empty">暂无专辑，先到「本地音乐」扫描音乐库</div>';
-    albums.forEach(al => {
+    const pls = plsData.playlists || [];
+    grid.innerHTML = pls.length ? '' : '<div class="empty">暂无推荐歌单</div>';
+    pls.forEach(pl => {
       const card = document.createElement('div');
       card.className = 'album-card';
-      card.innerHTML = coverHTML({ cover: al.cover }, 'album-cover')
-        + '<div class="album-name">' + esc(al.name || '未知专辑') + '</div>'
-        + '<div class="album-meta">' + esc(al.artist || '') + (al.count != null ? ' · ' + al.count + ' 首' : '') + '</div>';
+      card.innerHTML = coverHTML({ cover: pl.cover }, 'album-cover')
+        + '<div class="album-name">' + esc(pl.name || '') + '</div>'
+        + '<div class="album-meta">' + (pl.play_count ? Math.round(pl.play_count / 10000) + '万播放' : '') + '</div>';
       card.addEventListener('click', async () => {
+        $('#discover-list-title').textContent = pl.name;
+        list.innerHTML = '<div class="empty">加载中…</div>';
         try {
-          const d = await api('/api/songs?q=' + encodeURIComponent(al.name || ''));
-          const songs = (d.songs || []).map(s => norm(s, 'local')).filter(s => !al.name || s.album === al.name);
-          renderSongs(list, songs.length ? songs : (d.songs || []).map(s => norm(s, 'local')), { empty: '该专辑暂无歌曲' });
+          const d = await api('/api/discover/playlist?id=' + encodeURIComponent(pl.id));
+          renderSongs(list, (d.results || []).map(s => norm(s, 'netease')), { empty: '歌单暂无歌曲' });
           list.scrollIntoView({ behavior: 'smooth', block: 'start' });
         } catch (e) { toast(e.message); }
       });
       grid.appendChild(card);
     });
-    renderSongs(list, (songsData.songs || []).map(s => norm(s, 'local')), { empty: '暂无本地歌曲，先到「本地音乐」扫描音乐库' });
+    renderSongs(list, (songsData.results || []).map(s => norm(s, 'netease')), { empty: '暂无歌曲' });
   } catch (e) {
-    grid.innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
     list.innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
   }
 }
+$$('.chart-tab').forEach(b => b.addEventListener('click', () => {
+  $$('.chart-tab').forEach(x => x.classList.toggle('active', x === b));
+  $('#discover-list-title').textContent = b.textContent + '榜';
+  loadDiscover(b.dataset.chart);
+}));
 $('#discover-refresh').addEventListener('click', () => { state.loaded.discover = false; loadDiscover(); });
 
 /* ---------- 本地音乐 ---------- */
@@ -445,6 +459,7 @@ $('#search-form').addEventListener('submit', async e => {
   list.innerHTML = '<div class="empty">聚合搜索中…</div>';
   try {
     const d = await api('/api/search?q=' + encodeURIComponent(q));
+    try { localStorage.setItem('musichub-search', JSON.stringify({ q, results: d.results || [] })); } catch (e) {}
     renderSongs(list, (d.results || []).map(s => norm(s, s.source)), { empty: '没有搜到相关歌曲' });
   } catch (err) { list.innerHTML = '<div class="empty">' + esc(err.message) + '</div>'; toast(err.message); }
 });
@@ -765,8 +780,8 @@ async function toggleFav(song, btn) {
       stream: song.stream && !ONLINE.includes(song.source) ? song.stream : '',
       ref_id: String(song.ref_id || song.id || ''),
     })});
-    if (d.favorite) { favKeys.add(favKey(song)); btn.textContent = '♥'; btn.classList.add('fav-on'); toast('已收藏'); }
-    else { favKeys.delete(favKey(song)); btn.textContent = '♡'; btn.classList.remove('fav-on'); toast('已取消收藏'); }
+    if (d.favorite) { favKeys.add(favKey(song)); btn.classList.add('fav-on'); toast('已收藏'); }
+    else { favKeys.delete(favKey(song)); btn.classList.remove('fav-on'); toast('已取消收藏'); }
     state.loaded.favorites = false;
   } catch (e) { toast(e.message); }
 }
@@ -886,3 +901,14 @@ document.querySelector('#player-fav').addEventListener('click', async e => {
   await toggleFav(song, e.currentTarget);
   syncPlayerFav();
 });
+
+/* 刷新恢复上次搜索 */
+(function restoreSearch() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('musichub-search') || 'null');
+    if (saved && saved.q && Array.isArray(saved.results) && saved.results.length) {
+      $('#search-input').value = saved.q;
+      renderSongs($('#search-results'), saved.results.map(s => norm(s, s.source)), { empty: '没有搜到相关歌曲' });
+    }
+  } catch (e) { /* 忽略 */ }
+})();

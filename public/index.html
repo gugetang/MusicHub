@@ -62,9 +62,15 @@
     <!-- 发现音乐 -->
     <section class="view active" id="view-discover">
       <h1 class="view-title">发现音乐</h1>
-      <div class="section-head"><h2>专辑</h2><button class="text-btn" id="discover-refresh">刷新</button></div>
+      <div class="section-head"><h2>推荐歌单</h2><button class="text-btn" id="discover-refresh">刷新</button></div>
       <div id="album-grid" class="album-grid"><div class="empty">加载中…</div></div>
-      <div class="section-head"><h2>本地歌曲</h2></div>
+      <div class="section-head"><h2 id="discover-list-title">热歌榜</h2>
+        <span class="chart-tabs">
+          <button class="text-btn chart-tab active" data-chart="hot">热歌</button>
+          <button class="text-btn chart-tab" data-chart="new">新歌</button>
+          <button class="text-btn chart-tab" data-chart="rising">飙升</button>
+        </span>
+      </div>
       <div id="discover-songs" class="song-list card-list"><div class="empty">加载中…</div></div>
     </section>
 

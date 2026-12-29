@@ -198,3 +198,17 @@ input[type=range]::-moz-range-thumb{width:15px;height:15px;border-radius:50%;bac
 #view-now[hidden]{display:none}
 .now-head{display:flex;justify-content:space-between;align-items:center}
 .now-head .icon-btn{background:none;border:none;font-size:20px;cursor:pointer;color:inherit}
+
+.chart-tabs{display:flex;gap:6px}.chart-tab.active{color:#fa2d48;font-weight:700}
+
+.song-sub{display:flex;align-items:center;gap:6px;min-width:0}
+.song-sub>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.song-sub .badge{flex:none;padding:0 6px;font-size:10px}
+.row-actions{display:flex;align-items:center;gap:2px;flex:none}
+.mini-btn{width:34px;height:34px}
+.mini-btn svg{display:block}
+.mini-btn.fav-on{color:#fa2d48}
+.mini-btn.fav-on svg{fill:#fa2d48;stroke:#fa2d48}
+.mini-btn.mv-btn{font-size:11px;border:none;width:34px}
+.song-cover{flex:none}
+@media (max-width:640px){.song-row{gap:10px;padding:10px 12px}.mini-btn{width:30px;height:30px}.song-dur{display:none}}
