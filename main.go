@@ -56,8 +56,7 @@ func (a *App) openListRoot() string {
 func (a *App) syncOpenListConfig() {
 	a.openlist.configure(
 		a.store.getSetting("openlist_url", envOr("OPENLIST_URL", "")),
-		a.store.getSetting("openlist_username", envOr("OPENLIST_USERNAME", "")),
-		a.store.getSetting("openlist_password", envOr("OPENLIST_PASSWORD", "")),
+		a.store.getSetting("openlist_token", envOr("OPENLIST_TOKEN", "")),
 		a.openListRoot(),
 	)
 }
@@ -497,12 +496,12 @@ func normalizeBaseURLForCompare(raw string) string {
 //
 // POST 语义：
 //   - 字段缺失 = 不改；普通字段传空字符串 = 明确清空（写墓碑，env 不复活）；
-//   - 密码字段传空 = 不改（兼容现有表单）；clear_openlist_password /
+//   - 密码字段传空 = 不改（兼容现有表单）；clear_openlist_token /
 //     clear_subsonic_password / clear_lx_source_script 为 true 时明确清空，
 //     但同请求带非空新值时以新值为准；
 //   - lx_source_script 缺失 = 不改，传空 = 清空脚本；
-//   - openlist_url 变更且未同时提供新密码时，自动清空旧密码（防旧密码被
-//     发往新域名），响应带 openlist_password_cleared=true 供前端提示重填；
+//   - openlist_url 变更且未同时提供新 Token 时，自动清空旧 Token（防旧 Token 被
+//     发往新域名），响应带 openlist_token_cleared=true 供前端提示重填；
 //   - 全部变更一个事务写入，失败整体回滚并返回 500。
 func registerSettingsHandler(mux *http.ServeMux, app *App) {
 	store := app.store
@@ -515,10 +514,9 @@ func registerSettingsHandler(mux *http.ServeMux, app *App) {
 			writeJSON(w, 200, map[string]any{
 				"music_dir":             app.musicDir(),
 				"openlist_url":          store.getSetting("openlist_url", envOr("OPENLIST_URL", "")),
-				"openlist_username":     store.getSetting("openlist_username", envOr("OPENLIST_USERNAME", "")),
 				"openlist_root":         app.openListRoot(),
 				"openlist_exts":         extsVal,
-				"openlist_password_set": store.getSetting("openlist_password", envOr("OPENLIST_PASSWORD", "")) != "",
+				"openlist_token_set":    store.getSetting("openlist_token", envOr("OPENLIST_TOKEN", "")) != "",
 				"subsonic_username":     store.getSetting("subsonic_username", envOr("SUBSONIC_USERNAME", "admin")),
 				"subsonic_password_set": store.getSetting("subsonic_password", envOr("SUBSONIC_PASSWORD", "")) != "",
 				"resolve_url_template":  store.getSetting("resolve_url_template", envOr("RESOLVE_URL_TEMPLATE", "")),
@@ -534,17 +532,16 @@ func registerSettingsHandler(mux *http.ServeMux, app *App) {
 		var body struct {
 			MusicDir            *string `json:"music_dir"`
 			OpenListURL         *string `json:"openlist_url"`
-			OpenListUsername    *string `json:"openlist_username"`
 			OpenListRoot        *string `json:"openlist_root"`
 			OpenListExts        *string `json:"openlist_exts"`
-			OpenListPassword    *string `json:"openlist_password"`
+			OpenListToken       *string `json:"openlist_token"`
 			SubsonicUsername    *string `json:"subsonic_username"`
 			SubsonicPassword    *string `json:"subsonic_password"`
 			ResolveURLTemplate  *string `json:"resolve_url_template"`
 			LXSourceURL         *string `json:"lx_source_url"`
 			LXSourceScript      *string `json:"lx_source_script"`
 			ClearLXSourceScript bool    `json:"clear_lx_source_script"`
-			ClearOpenListPass   bool    `json:"clear_openlist_password"`
+			ClearOpenListToken  bool    `json:"clear_openlist_token"`
 			ClearSubsonicPass   bool    `json:"clear_subsonic_password"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -581,7 +578,6 @@ func registerSettingsHandler(mux *http.ServeMux, app *App) {
 			}
 		}
 		setIf("music_dir", body.MusicDir)
-		setIf("openlist_username", body.OpenListUsername)
 		setIf("openlist_root", body.OpenListRoot)
 		setIf("openlist_exts", body.OpenListExts)
 		setIf("subsonic_username", body.SubsonicUsername)
@@ -592,28 +588,28 @@ func registerSettingsHandler(mux *http.ServeMux, app *App) {
 			updates["lx_source_script"] = ""
 		}
 		// 密码：非空才更新；clear_* 明确清空
-		newOpenListPass := body.OpenListPassword != nil && *body.OpenListPassword != ""
-		if newOpenListPass {
-			updates["openlist_password"] = *body.OpenListPassword
-		} else if body.ClearOpenListPass {
-			updates["openlist_password"] = ""
+		newOpenListToken := body.OpenListToken != nil && strings.TrimSpace(*body.OpenListToken) != ""
+		if newOpenListToken {
+			updates["openlist_token"] = strings.TrimSpace(*body.OpenListToken)
+		} else if body.ClearOpenListToken {
+			updates["openlist_token"] = ""
 		}
 		if body.SubsonicPassword != nil && *body.SubsonicPassword != "" {
 			updates["subsonic_password"] = *body.SubsonicPassword
 		} else if body.ClearSubsonicPass {
 			updates["subsonic_password"] = ""
 		}
-		// openlist_url 变更：未带新密码则清旧密码，绝不把旧密码发往新域名
-		passwordCleared := false
+		// openlist_url 变更：未带新 Token 则清旧 Token，绝不把旧 Token 发往新域名
+		tokenCleared := false
 		if body.OpenListURL != nil {
 			oldURL := store.getSetting("openlist_url", envOr("OPENLIST_URL", ""))
 			updates["openlist_url"] = *body.OpenListURL
 			if normalizeBaseURLForCompare(oldURL) != normalizeBaseURLForCompare(*body.OpenListURL) &&
-				!newOpenListPass && !body.ClearOpenListPass {
-				if store.getSetting("openlist_password", envOr("OPENLIST_PASSWORD", "")) != "" {
-					passwordCleared = true
+				!newOpenListToken && !body.ClearOpenListToken {
+				if store.getSetting("openlist_token", envOr("OPENLIST_TOKEN", "")) != "" {
+					tokenCleared = true
 				}
-				updates["openlist_password"] = "" // 墓碑：env 密码同样不发往新域名
+				updates["openlist_token"] = "" // 墓碑：env Token 同样不发往新域名
 			}
 		}
 		if err := store.setSettings(updates); err != nil {
@@ -622,8 +618,8 @@ func registerSettingsHandler(mux *http.ServeMux, app *App) {
 		}
 		app.syncOpenListConfig()
 		resp := map[string]any{"ok": true}
-		if passwordCleared {
-			resp["openlist_password_cleared"] = true
+		if tokenCleared {
+			resp["openlist_token_cleared"] = true
 		}
 		writeJSON(w, 200, resp)
 	}))

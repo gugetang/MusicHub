@@ -291,11 +291,10 @@
         <label>本地音乐目录<input name="music_dir" type="text" placeholder="/music" autocomplete="off"></label>
         <h3>OpenList</h3>
         <label>OpenList 地址<input name="openlist_url" type="url" placeholder="https://example.com" autocomplete="off"></label>
-        <label>OpenList 用户名<input name="openlist_username" type="text" autocomplete="off"></label>
+        <label>OpenList Token<input name="openlist_token" type="password" placeholder="留空表示不修改" autocomplete="new-password"></label>
         <label>OpenList 根路径<input name="openlist_root" type="text" placeholder="/dav/webdav/music" autocomplete="off"></label>
         <label>音乐文件后缀<input name="openlist_exts" type="text" placeholder="mp3,flac,m4a,ogg,wav" autocomplete="off"></label>
-        <label>OpenList 密码<input name="openlist_password" type="password" placeholder="留空表示不修改" autocomplete="new-password"></label>
-        <div class="clear-row"><button type="button" class="ghost-btn clear-btn" id="clear-openlist-password-btn">清除已保存的 OpenList 密码</button></div>
+        <div class="clear-row"><button type="button" class="ghost-btn clear-btn" id="clear-openlist-token-btn">清除已保存的 OpenList Token</button></div>
         <h3>Subsonic</h3>
         <label>Subsonic 用户名<input name="subsonic_username" type="text" autocomplete="off"></label>
         <label>Subsonic 密码<input name="subsonic_password" type="password" placeholder="留空表示不修改" autocomplete="new-password"></label>
@@ -306,7 +305,7 @@
         <p class="muted small" id="lx-file-state"></p>
         <div class="clear-row"><button type="button" class="ghost-btn clear-btn" id="clear-lx-btn">清除已上传的 LX 音源脚本</button></div>
         <label>解析源 URL 模板（备用）<input name="resolve_url_template" type="text" placeholder="https://…/{source}/{id}" autocomplete="off"></label>
-        <p class="muted small">密码留空表示不修改；已设置的密码不会回显。</p>
+        <p class="muted small">Token 与密码留空表示不修改；已设置的值不会回显。</p>
         <button type="submit" class="primary-btn" id="settings-save">保存设置</button>
       </form>
     </section>

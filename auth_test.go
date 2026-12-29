@@ -454,9 +454,11 @@ func TestCloudSongsFlatNoPathAndStream(t *testing.T) {
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/api/auth/login":
-			fmt.Fprint(w, `{"code":200,"data":{"token":"tok"}}`)
 		case "/api/fs/list":
+			if r.Header.Get("Authorization") != "tok" {
+				fmt.Fprint(w, `{"code":401,"message":"unauthorized"}`)
+				return
+			}
 			var body struct {
 				Path string `json:"path"`
 			}
@@ -490,8 +492,8 @@ func TestCloudSongsFlatNoPathAndStream(t *testing.T) {
 
 	app := testApp(t)
 	_ = app.store.setSettings(map[string]string{
-		"openlist_url": srv.URL, "openlist_username": "u",
-		"openlist_password": "p", "openlist_root": "/music",
+		"openlist_url": srv.URL, "openlist_token": "tok",
+		"openlist_root": "/music",
 	})
 	handler := securityHeaders(newMux(app))
 	_, adminCookie := registerViaHTTP(t, handler, "alice@example.com", "alicepass123")

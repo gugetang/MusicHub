@@ -34,7 +34,7 @@ let pendingSeek = null;          // {key, time} 恢复进度，metadata 回调�
 let shuffleBag = [], playHistory = [];
 const favPending = new Set(), playlistWritePending = new Set();
 let settingsDirty = false;
-const clearFlags = { lx: false, openlistPassword: false, subsonicPassword: false };
+const clearFlags = { lx: false, openlistToken: false, subsonicPassword: false };
 
 /* ---------- 工具 ---------- */
 function esc(s) {
@@ -1053,7 +1053,6 @@ $('#modal-create-form').addEventListener('submit', async e => {
 /* ---------- 设置 ---------- */
 async function loadSettings(force) {
   const f = $('#settings-form');
-  const fields = ['music_dir', 'openlist_url', 'openlist_username', 'openlist_root', 'openlist_exts', 'subsonic_username', 'resolve_url_template', 'lx_source_url'];
   const snapshot = {};
   fields.forEach(k => { snapshot[k] = f[k].value; });
   const mySeq = ++seq.settings;
@@ -1065,17 +1064,16 @@ async function loadSettings(force) {
     const apply = (k, v) => { if (force || f[k].value === snapshot[k]) f[k].value = v; };
     apply('music_dir', d.music_dir || '');
     apply('openlist_url', d.openlist_url || '');
-    apply('openlist_username', d.openlist_username || '');
     apply('openlist_root', d.openlist_root || '/');
     apply('openlist_exts', d.openlist_exts || '');
     apply('subsonic_username', d.subsonic_username || '');
     apply('resolve_url_template', d.resolve_url_template || '');
     apply('lx_source_url', d.lx_source_url || '');
     if (force || !settingsDirty) {
-      f.openlist_password.value = '';
+      f.openlist_token.value = '';
       f.subsonic_password.value = '';
     }
-    f.openlist_password.placeholder = d.openlist_password_set ? '已设置，留空表示不修改' : '未设置';
+    f.openlist_token.placeholder = d.openlist_token_set ? '已设置，留空表示不修改' : '未设置';
     f.subsonic_password.placeholder = d.subsonic_password_set ? '已设置，留空表示不修改' : '未设置';
     document.querySelector('#lx-file-state').textContent = d.lx_source_file_set ? '已上传音源文件（优先于 URL）' : '';
     if (d.openlist_exts != null && (force || f.openlist_exts.value === (d.openlist_exts || ''))) {
@@ -1100,12 +1098,12 @@ function bindClearButton(id, flag, label) {
   });
 }
 bindClearButton('#clear-lx-btn', 'lx', '清除已上传的 LX 音源脚本');
-bindClearButton('#clear-openlist-password-btn', 'openlistPassword', '清除已保存的 OpenList 密码');
+bindClearButton('#clear-openlist-token-btn', 'openlistToken', '清除已保存的 OpenList Token');
 bindClearButton('#clear-subsonic-password-btn', 'subsonicPassword', '清除已保存的 Subsonic 密码');
 function resetClearButtons() {
-  clearFlags.lx = clearFlags.openlistPassword = clearFlags.subsonicPassword = false;
+  clearFlags.lx = clearFlags.openlistToken = clearFlags.subsonicPassword = false;
   [['#clear-lx-btn', '清除已上传的 LX 音源脚本'],
-   ['#clear-openlist-password-btn', '清除已保存的 OpenList 密码'],
+   ['#clear-openlist-token-btn', '清除已保存的 OpenList Token'],
    ['#clear-subsonic-password-btn', '清除已保存的 Subsonic 密码']].forEach(([id, label]) => {
     const btn = document.querySelector(id);
     if (btn) { btn.textContent = label; btn.classList.remove('on'); }
@@ -1122,10 +1120,9 @@ $('#settings-form').addEventListener('submit', async e => {
       body: JSON.stringify({
         music_dir: f.music_dir.value.trim(),
         openlist_url: f.openlist_url.value.trim(),
-        openlist_username: f.openlist_username.value.trim(),
         openlist_root: f.openlist_root.value.trim() || '/',
         openlist_exts: f.openlist_exts.value.trim(),
-        openlist_password: f.openlist_password.value, // 空 = 不改
+        openlist_token: f.openlist_token.value.trim(), // 空 = 不改
         subsonic_username: f.subsonic_username.value.trim(),
         subsonic_password: f.subsonic_password.value, // 空 = 不改
         resolve_url_template: f.resolve_url_template.value.trim(),
@@ -1133,7 +1130,7 @@ $('#settings-form').addEventListener('submit', async e => {
         lx_source_script: f.lx_source_file.files[0] ? await f.lx_source_file.files[0].text() : undefined,
         // 明确清除（新密码/新脚本优先于清除标记）
         clear_lx_source_script: clearFlags.lx && !f.lx_source_file.files[0],
-        clear_openlist_password: clearFlags.openlistPassword && !f.openlist_password.value,
+        clear_openlist_token: clearFlags.openlistToken && !f.openlist_token.value,
         clear_subsonic_password: clearFlags.subsonicPassword && !f.subsonic_password.value,
       }),
     });

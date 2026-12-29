@@ -6,7 +6,7 @@
 >
 > - **Web 界面为多用户登录**：首个注册用户自动成为管理员，之后注册为普通用户（管理员可在后台关闭注册）。游客只能浏览发现/搜索/歌词/封面，播放解析、下载、歌单、收藏、历史与云端歌曲需登录；系统设置、扫描、上传 OpenList 与用户管理仅管理员。仍建议放在 **HTTPS 反向代理**之后（session cookie 在 HTTPS 下自动带 `Secure`）。
 > - **LX 音源脚本在服务端执行**（上传的脚本内容或 `LX_SOURCE_URL` 拉取的脚本都会在 MusicHub 进程里运行）。只使用你完全信任的音源脚本，不要填来历不明的 URL。
-> - OpenList 密码、Subsonic 密码等保存在 `data` 目录的 SQLite 里，备份/分享 `data` 时注意保密。
+> - OpenList Token、Subsonic 密码等保存在 `data` 目录的 SQLite 里，备份/分享 `data` 时注意保密。
 
 ## 功能
 
@@ -20,7 +20,7 @@
 - **网页播放器**：底部播放栏（进度/音量/顺序/随机/单曲循环），手机端底部标签栏 + 迷你播放器；Media Session API 支持锁屏/通知栏显示封面、歌名、歌手与上一首/下一首/播放暂停，切后台、锁屏继续播放；播放队列、进度、音量、模式存 localStorage，刷新恢复
 - **PWA**：可添加到主屏幕，像 App 一样打开（需 HTTPS，见下）
 - **本地音乐**：扫描音乐目录，支持 **mp3 / flac / m4a / ogg / wav / aac / opus**；其中**只有 MP3（ID3v2）和 FLAC 会解析标签与封面**，其余格式用文件名展示。列表/搜索/流式播放（Range）
-- **OpenList 云端**：管理员在后台设置 OpenList 地址账号、根目录（root）和音频扩展名（exts）；登录用户看到的是递归扫描后的**扁平歌曲列表**（不显示云端文件夹与路径，播放走不透明 ID 的 `/api/cloud/stream/{id}`），原始目录列表接口仅管理员可用
+- **OpenList 云端**：管理员在后台设置 OpenList 地址、Token、根目录（root）和音频扩展名（exts）；登录用户看到的是递归扫描后的**扁平歌曲列表**（不显示云端文件夹与路径，播放走不透明 ID 的 `/api/cloud/stream/{id}`），原始目录列表接口仅管理员可用
 - **Subsonic 接口**：`/rest/*.view`，供第三方 Subsonic 客户端连接。支持方法：`ping`、`getLicense`、`getMusicFolders`、`getIndexes`、`getArtists`、`getArtist`、`getAlbum`、`getAlbumList2`、`getSong`、`search3`、`stream`、`download`、`getCoverArt`、`getPlaylists`、`getPlaylist`。**只索引本地音乐**（不包含 OpenList 云端和在线搜索结果）。认证优先使用注册邮箱账号（`u` 填邮箱、`p` 填密码， 明文或 `enc:hex`，按用户隔离歌单；因注册密码只存哈希，**注册用户不支持 `t`/`s`**），旧配置的 Subsonic 用户名密码仍兼容 `u`/`p` 与 `t`/`s`，并视为管理员数据
 
 ### 在线播放解析（LX / 解析模板）
@@ -42,7 +42,7 @@ http://IP或域名:9528/
 ```
 
 1. **本地音乐**：把音乐文件放进 `music` 目录，管理员在后台点「扫描音乐库」（启动时也会自动扫描）
-2. **注册/登录**：首个注册用户为管理员；管理员在后台设置里填 OpenList 地址、账号、密码，可选填根目录（root，默认 `/`）和扩展名过滤（exts，默认 `mp3,flac,m4a,ogg,wav,aac,opus`），登录用户在曲库直接看到扁平云端歌曲列表播放，前台不显示文件夹与路径
+2. **注册/登录**：首个注册用户为管理员；管理员在后台设置里填 OpenList 地址、Token，可选填根目录（root，默认 `/`）和扩展名过滤（exts，默认 `mp3,flac,m4a,ogg,wav,aac,opus`），登录用户在曲库直接看到扁平云端歌曲列表播放，前台不显示文件夹与路径
 3. **聚合搜索 / 发现**：直接搜索或从发现页点歌；播放需先按上文配置 LX 音源或解析模板
 4. **Subsonic**：客户端用注册邮箱与密码连接（`u` 填邮箱）（服务器地址 `http://IP:9528`，只包含本地音乐；客户端需支持 `u`/`p` 认证），或继续用设置里的旧 Subsonic 用户名密码
 5. **后台播放**：播放后切到其他 App 或锁屏，音乐继续播放；锁屏/通知栏可控制上一首/下一首/暂停。注意 iOS Safari 需添加到主屏幕后后台播放更稳定，且不要手动杀掉浏览器
@@ -120,8 +120,7 @@ docker compose ps   # STATUS 显示 (healthy)
 | `SUBSONIC_USERNAME` | `admin` | Subsonic 用户名 |
 | `SUBSONIC_PASSWORD` | 空 | Subsonic 密码，不设接口不可用 |
 | `OPENLIST_URL` | 空 | OpenList 地址 |
-| `OPENLIST_USERNAME` | 空 | OpenList 用户名 |
-| `OPENLIST_PASSWORD` | 空 | OpenList 密码 |
+| `OPENLIST_TOKEN` | 空 | OpenList Token（直连，不用用户名密码登录） |
 | `OPENLIST_ROOT` | `/` | OpenList 浏览根目录 |
 | `LX_SOURCE_URL` | 空 | LX 音源脚本 URL（服务端执行，只填可信源） |
 | `RESOLVE_URL_TEMPLATE` | 空 | 聚合搜索播放解析接口模板，含 `{source}` `{id}` |

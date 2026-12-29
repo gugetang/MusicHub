@@ -174,7 +174,7 @@ func TestConfineOpenListPath(t *testing.T) {
 
 func TestOpenListUploadConfined(t *testing.T) {
 	c := newOpenListClient()
-	c.configure("http://127.0.0.1:1", "u", "p", "/music")
+	c.configure("http://127.0.0.1:1", "tok", "/music")
 	if err := c.upload("/secret/x.mp3", []byte("x")); err == nil ||
 		!strings.Contains(err.Error(), "超出") {
 		t.Errorf("upload 到 root 外应先被路径校验拒绝, err=%v", err)
@@ -260,7 +260,7 @@ func postSettings(t *testing.T, app *App, body string) *httptest.ResponseRecorde
 
 func TestSettingsClearNotResurrectedByEnv(t *testing.T) {
 	t.Setenv("LX_SOURCE_URL", "https://env.example/script.js")
-	t.Setenv("OPENLIST_PASSWORD", "envpass")
+	t.Setenv("OPENLIST_TOKEN", "envtoken")
 	t.Setenv("SUBSONIC_PASSWORD", "envsub")
 	app := testApp(t)
 	// 未设置时 env 生效
@@ -268,14 +268,14 @@ func TestSettingsClearNotResurrectedByEnv(t *testing.T) {
 		t.Fatal("未设置时 env 应生效")
 	}
 	// 明确清空后 env 不复活
-	if rec := postSettings(t, app, `{"lx_source_url":"","clear_openlist_password":true,"clear_subsonic_password":true}`); rec.Code != 200 {
+	if rec := postSettings(t, app, `{"lx_source_url":"","clear_openlist_token":true,"clear_subsonic_password":true}`); rec.Code != 200 {
 		t.Fatalf("settings POST %d %s", rec.Code, rec.Body.String())
 	}
 	if got := app.store.getSetting("lx_source_url", envOr("LX_SOURCE_URL", "")); got != "" {
 		t.Errorf("清空后 lx_source_url 被 env 复活: %q", got)
 	}
-	if got := app.store.getSetting("openlist_password", envOr("OPENLIST_PASSWORD", "")); got != "" {
-		t.Errorf("清空后 openlist_password 被 env 复活")
+	if got := app.store.getSetting("openlist_token", envOr("OPENLIST_TOKEN", "")); got != "" {
+		t.Errorf("清空后 openlist_token 被 env 复活")
 	}
 	if got := app.store.getSetting("subsonic_password", envOr("SUBSONIC_PASSWORD", "")); got != "" {
 		t.Errorf("清空后 subsonic_password 被 env 复活")
@@ -291,28 +291,28 @@ func TestSettingsClearNotResurrectedByEnv(t *testing.T) {
 	}
 }
 
-func TestSettingsOpenListURLChangeClearsPassword(t *testing.T) {
+func TestSettingsOpenListURLChangeClearsToken(t *testing.T) {
 	app := testApp(t)
-	if rec := postSettings(t, app, `{"openlist_url":"https://old.example.com","openlist_password":"secret1"}`); rec.Code != 200 {
+	if rec := postSettings(t, app, `{"openlist_url":"https://old.example.com","openlist_token":"secret1"}`); rec.Code != 200 {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
-	// 同域名保存（尾斜杠差异）不清密码
+	// 同域名保存（尾斜杠差异）不清 Token
 	postSettings(t, app, `{"openlist_url":"https://old.example.com/"}`)
-	if got := app.store.getSetting("openlist_password", ""); got != "secret1" {
-		t.Errorf("同域名不应清密码, got %q", got)
+	if got := app.store.getSetting("openlist_token", ""); got != "secret1" {
+		t.Errorf("同域名不应清 Token, got %q", got)
 	}
-	// 换域名未带新密码：清旧密码并提示
+	// 换域名未带新 Token：清旧 Token 并提示
 	rec := postSettings(t, app, `{"openlist_url":"https://new.example.com"}`)
-	if !strings.Contains(rec.Body.String(), "openlist_password_cleared") {
-		t.Errorf("换域名应提示密码已清: %s", rec.Body.String())
+	if !strings.Contains(rec.Body.String(), "openlist_token_cleared") {
+		t.Errorf("换域名应提示 Token 已清: %s", rec.Body.String())
 	}
-	if got := app.store.getSetting("openlist_password", "envpass"); got != "" {
-		t.Errorf("换域名后旧密码应被清（含 env 不复活）, got %q", got)
+	if got := app.store.getSetting("openlist_token", "envtoken"); got != "" {
+		t.Errorf("换域名后旧 Token 应被清（含 env 不复活）, got %q", got)
 	}
-	// 换域名同时带新密码：保留新密码
-	postSettings(t, app, `{"openlist_url":"https://third.example.com","openlist_password":"secret2"}`)
-	if got := app.store.getSetting("openlist_password", ""); got != "secret2" {
-		t.Errorf("带新密码换域名应保留新密码, got %q", got)
+	// 换域名同时带新 Token：保留新 Token
+	postSettings(t, app, `{"openlist_url":"https://third.example.com","openlist_token":"secret2"}`)
+	if got := app.store.getSetting("openlist_token", ""); got != "secret2" {
+		t.Errorf("带新 Token 换域名应保留新 Token, got %q", got)
 	}
 }
 

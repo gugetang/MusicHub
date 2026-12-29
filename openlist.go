@@ -17,13 +17,11 @@ import (
 // OpenList 是用户自配地址，可能在局域网，因此不做公网 IP 校验（与任意 URL
 // 出站的 SSRF 防护区分）；但路径必须限制在 openlist_root 内，响应大小受限。
 type OpenListClient struct {
-	mu       sync.Mutex
-	baseURL  string
-	username string
-	password string
-	root     string
-	token    string
-	http     *http.Client
+	mu      sync.Mutex
+	baseURL string
+	root    string
+	token   string
+	http    *http.Client
 }
 
 func newOpenListClient() *OpenListClient {
@@ -54,14 +52,11 @@ func newOpenListClient() *OpenListClient {
 	}}
 }
 
-func (c *OpenListClient) configure(baseURL, username, password, root string) {
+func (c *OpenListClient) configure(baseURL, token, root string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	if c.baseURL != baseURL || c.username != username || c.password != password {
-		c.token = ""
-	}
-	c.baseURL, c.username, c.password = baseURL, username, password
+	c.baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	c.token = strings.TrimSpace(token)
 	c.root = normalizeOpenListRoot(root)
 }
 
@@ -114,48 +109,26 @@ func listPathForRequest(root, p string) (string, error) {
 	return "", fmt.Errorf("路径超出 OpenList 根目录 %s", root)
 }
 
-func (c *OpenListClient) loginLocked() error {
+// checkConfigLocked 校验地址与 Token 已配置（Token 直连，不再用户名密码登录）
+func (c *OpenListClient) checkConfigLocked() error {
 	if c.baseURL == "" {
 		return fmt.Errorf("未配置 OpenList 地址")
 	}
 	if _, err := validateOutboundURL(c.baseURL); err != nil {
 		return fmt.Errorf("OpenList 地址无效: %v", err)
 	}
-	body, _ := json.Marshal(map[string]string{"username": c.username, "password": c.password})
-	resp, err := c.http.Post(c.baseURL+"/api/auth/login", "application/json", bytes.NewReader(body))
-	if err != nil {
-		return err
+	if c.token == "" {
+		return fmt.Errorf("未配置 OpenList Token")
 	}
-	defer resp.Body.Close()
-	data, err := readAllLimited(resp.Body, 1<<20)
-	if err != nil {
-		return err
-	}
-	var out struct {
-		Code int `json:"code"`
-		Data struct {
-			Token string `json:"token"`
-		} `json:"data"`
-		Message string `json:"message"`
-	}
-	if err := json.Unmarshal(data, &out); err != nil {
-		return err
-	}
-	if out.Code != 200 || out.Data.Token == "" {
-		return fmt.Errorf("OpenList 登录失败: %s", out.Message)
-	}
-	c.token = out.Data.Token
 	return nil
 }
 
 func (c *OpenListClient) post(path string, payload any) (json.RawMessage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for attempt := 0; attempt < 2; attempt++ {
-		if c.token == "" {
-			if err := c.loginLocked(); err != nil {
-				return nil, err
-			}
+	{
+		if err := c.checkConfigLocked(); err != nil {
+			return nil, err
 		}
 		body, _ := json.Marshal(payload)
 		req, err := http.NewRequest(http.MethodPost, c.baseURL+path, bytes.NewReader(body))
@@ -181,16 +154,14 @@ func (c *OpenListClient) post(path string, payload any) (json.RawMessage, error)
 		if err := json.Unmarshal(data, &out); err != nil {
 			return nil, fmt.Errorf("OpenList 响应解析失败")
 		}
-		if out.Code == 401 && attempt == 0 {
-			c.token = ""
-			continue
+		if out.Code == 401 {
+			return nil, fmt.Errorf("OpenList 鉴权失败（Token 无效）: %s", out.Message)
 		}
 		if out.Code != 200 {
 			return nil, fmt.Errorf("OpenList: %s", out.Message)
 		}
 		return out.Data, nil
 	}
-	return nil, fmt.Errorf("OpenList 鉴权失败")
 }
 
 type OLItem struct {
@@ -332,11 +303,9 @@ func (c *OpenListClient) upload(destPath string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	for attempt := 0; attempt < 2; attempt++ {
-		if c.token == "" {
-			if err := c.loginLocked(); err != nil {
-				return err
-			}
+	{
+		if err := c.checkConfigLocked(); err != nil {
+			return err
 		}
 		req, err := http.NewRequest(http.MethodPut, c.baseURL+"/api/fs/put", bytes.NewReader(data))
 		if err != nil {
@@ -361,14 +330,12 @@ func (c *OpenListClient) upload(destPath string, data []byte) error {
 		if err := json.Unmarshal(body, &out); err != nil {
 			return fmt.Errorf("OpenList 上传响应解析失败")
 		}
-		if out.Code == 401 && attempt == 0 {
-			c.token = ""
-			continue
+		if out.Code == 401 {
+			return fmt.Errorf("OpenList 鉴权失败（Token 无效）: %s", out.Message)
 		}
 		if out.Code != 200 {
 			return fmt.Errorf("OpenList 上传失败: %s", out.Message)
 		}
 		return nil
 	}
-	return fmt.Errorf("OpenList 鉴权失败")
 }
