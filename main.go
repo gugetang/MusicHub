@@ -171,6 +171,7 @@ func main() {
 	registerMVHandlers(mux)
 	registerLyricsHandlers(mux)
 	registerDiscoverHandlers(mux)
+	registerProxyHandlers(mux)
 
 	mux.HandleFunc("/api/openlist/list", func(w http.ResponseWriter, r *http.Request) {
 		app.syncOpenListConfig()

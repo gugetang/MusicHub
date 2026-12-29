@@ -222,3 +222,7 @@ input[type=range]::-moz-range-thumb{width:15px;height:15px;border-radius:50%;bac
   #view-now .now-title,#view-now .now-artist{text-align:center}
   #view-now #now-badge{display:flex;justify-content:center}
 }
+
+.category-grid{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:18px}
+.category-chip{padding:8px 16px;border-radius:999px;background:#fff;border:1px solid var(--line,#e5e5ea);font-size:14px;font-weight:600;cursor:pointer;color:inherit}
+.category-chip:hover,.category-chip:active{background:#ffe9ed;color:#fa2d48;border-color:#ffc2cd}
