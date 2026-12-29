@@ -167,6 +167,9 @@ func main() {
 	})
 
 	registerDownloadHandlers(mux, app, store)
+	registerFavoriteHandlers(mux, store)
+	registerMVHandlers(mux)
+	registerLyricsHandlers(mux)
 
 	mux.HandleFunc("/api/openlist/list", func(w http.ResponseWriter, r *http.Request) {
 		app.syncOpenListConfig()

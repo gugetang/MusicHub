@@ -21,6 +21,7 @@ type SearchResult struct {
 	Album    string `json:"album"`
 	Duration int    `json:"dt"`
 	Cover    string `json:"cover"`
+	MVID     string `json:"mvid,omitempty"`
 }
 
 var searchHTTP = &http.Client{Timeout: 8 * time.Second}
@@ -108,6 +109,7 @@ func searchNetease(kw string) ([]SearchResult, error) {
 				ID       int64  `json:"id"`
 				Name     string `json:"name"`
 				Duration int    `json:"dt"`
+				MVID     int64  `json:"mv"`
 				Artists  []struct {
 					Name string `json:"name"`
 				} `json:"ar"`
@@ -130,6 +132,7 @@ func searchNetease(kw string) ([]SearchResult, error) {
 		res = append(res, SearchResult{
 			ID: strconv.FormatInt(s.ID, 10), Source: "netease", Title: s.Name,
 			Artist: artist, Album: s.Album.Name, Duration: s.Duration / 1000, Cover: s.Album.PicURL,
+			MVID: mvidStr(s.MVID),
 		})
 	}
 	return res, nil
@@ -328,4 +331,11 @@ func resolvePlayURL(template, source, id string) (string, error) {
 		return text, nil
 	}
 	return "", fmt.Errorf("解析源未返回播放链接")
+}
+
+func mvidStr(id int64) string {
+	if id == 0 {
+		return ""
+	}
+	return strconv.FormatInt(id, 10)
 }
