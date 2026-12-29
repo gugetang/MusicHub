@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha1"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -50,7 +53,8 @@ func httpGetJSON(urlStr string, headers map[string]string, out any) error {
 	return json.Unmarshal(data, out)
 }
 
-// 聚合搜索：五平台并发，失败跳过，按歌名+歌手去重（保留先到平台顺序 netease>qq>kugou>kuwo>migu）
+// 聚合搜索：五平台并发，失败跳过；结果按平台轮流交错混排（各源都看得见，
+// 不再网易云整段排最前），交错过程中按歌名+歌手去重（先出现者保留）
 func aggregateSearch(keyword string) []SearchResult {
 	type job struct {
 		name string
@@ -75,11 +79,7 @@ func aggregateSearch(keyword string) []SearchResult {
 		}(i, j)
 	}
 	wg.Wait()
-	var all []SearchResult
-	for _, r := range results {
-		all = append(all, r...)
-	}
-	out := dedupeResults(all)
+	out := dedupeResults(interleaveResults(results))
 	for i := range out {
 		out[i].Type = "song"
 		if out[i].Image == "" {
@@ -133,11 +133,31 @@ func searchNeteaseMV(kw string) ([]SearchResult, error) {
 	return res, nil
 }
 
+// interleaveResults 各平台结果轮流取一条交错合并，平台内顺序不变
+func interleaveResults(lists [][]SearchResult) []SearchResult {
+	max := 0
+	for _, l := range lists {
+		if len(l) > max {
+			max = len(l)
+		}
+	}
+	out := []SearchResult{}
+	for i := 0; i < max; i++ {
+		for _, l := range lists {
+			if i < len(l) {
+				out = append(out, l[i])
+			}
+		}
+	}
+	return out
+}
+
 func dedupeResults(in []SearchResult) []SearchResult {
 	seen := map[string]bool{}
 	out := []SearchResult{}
 	for _, r := range in {
-		key := normalizeKey(r.Title) + "|" + normalizeKey(r.Artist)
+		// 只在同一源内去重：跨源同名歌保留，源切换时每源条数才真实
+		key := r.Source + "|" + normalizeKey(r.Title) + "|" + normalizeKey(r.Artist)
 		if seen[key] {
 			continue
 		}
@@ -192,40 +212,127 @@ func searchNetease(kw string) ([]SearchResult, error) {
 	return res, nil
 }
 
+// searchQQ QQ 音乐搜索：旧 client_search_cp 已回 500 空体；musicu 无签名
+// 间歇触发风控 code=2001 回空列表。改带 zzcSign 签名的 musics.fcg
+// （comm ct=19/cv=1859/platform=h5，ct=24 回空；不能带浏览器 UA），
+// u 主机失败/为空再试 u6，最后无签名 musicu 兜底（2026-12-30 实测）。
 func searchQQ(kw string) ([]SearchResult, error) {
-	u := "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?format=json&p=1&n=30&w=" + url.QueryEscape(kw)
-	var out struct {
-		Data struct {
-			Song struct {
-				List []struct {
-					SongMID   string `json:"songmid"`
-					SongName  string `json:"songname"`
-					Interval  int    `json:"interval"`
-					AlbumMID  string `json:"albummid"`
-					AlbumName string `json:"albumname"`
-					Singer    []struct {
-						Name string `json:"name"`
-					} `json:"singer"`
-				} `json:"list"`
-			} `json:"song"`
-		} `json:"data"`
+	payload, _ := json.Marshal(map[string]any{
+		"comm": map[string]any{"ct": 19, "cv": 1859, "uin": 0, "format": "json", "platform": "h5"},
+		"req_1": map[string]any{
+			"method": "DoSearchForQQMusicDesktop",
+			"module": "music.search.SearchCgiService",
+			"param":  map[string]any{"num_per_page": 30, "page_num": 1, "query": kw, "search_type": 0, "grp": 1},
+		},
+	})
+	urls := []string{
+		"https://u.y.qq.com/cgi-bin/musics.fcg?sign=" + zzcSign(string(payload)),
+		"https://u6.y.qq.com/cgi-bin/musics.fcg?sign=" + zzcSign(string(payload)),
+		"https://u.y.qq.com/cgi-bin/musicu.fcg",
 	}
-	if err := httpGetJSON(u, map[string]string{"Referer": "https://y.qq.com/"}, &out); err != nil {
+	var lastErr error
+	for _, u := range urls {
+		res, err := qqSearchOnce(u, payload)
+		if err == nil && len(res) > 0 {
+			return res, nil
+		}
+		if err != nil {
+			lastErr = err
+		}
+	}
+	return nil, lastErr
+}
+
+func qqSearchOnce(u string, payload []byte) ([]SearchResult, error) {
+	req, err := http.NewRequest(http.MethodPost, u, bytes.NewReader(payload))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Referer", "https://y.qq.com/")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := searchHTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, err
+	}
+	return parseQQSearch(data)
+}
+
+// zzcSign QQ 网关签名：SHA1 大写 hex 按固定索引抽字符 + 异或段 Base64 去符号
+func zzcSign(text string) string {
+	h := sha1.Sum([]byte(text))
+	hexStr := strings.ToUpper(hex.EncodeToString(h[:]))
+	part1, part2 := "", ""
+	for _, i := range []int{23, 14, 6, 36, 16, 40, 7, 19} {
+		if i < len(hexStr) {
+			part1 += string(hexStr[i])
+		}
+	}
+	for _, i := range []int{16, 1, 32, 12, 19, 27, 8, 5} {
+		if i < len(hexStr) {
+			part2 += string(hexStr[i])
+		}
+	}
+	scramble := []byte{89, 39, 179, 150, 218, 82, 58, 252, 177, 52, 186, 123, 120, 64, 242, 133, 143, 161, 121, 179}
+	part3 := make([]byte, len(scramble))
+	for i, v := range scramble {
+		n, _ := strconv.ParseInt(hexStr[i*2:i*2+2], 16, 0)
+		part3[i] = v ^ byte(n)
+	}
+	b64 := base64.StdEncoding.EncodeToString(part3)
+	b64 = strings.NewReplacer("/", "", "+", "", "=", "").Replace(b64)
+	return strings.ToLower("zzc" + part1 + b64 + part2)
+}
+
+func parseQQSearch(data []byte) ([]SearchResult, error) {
+	var out struct {
+		Req1 struct {
+			Data struct {
+				Body struct {
+					Song struct {
+						List []struct {
+							MID      string `json:"mid"`
+							Name     string `json:"name"`
+							Interval int    `json:"interval"`
+							Singer   []struct {
+								Name string `json:"name"`
+							} `json:"singer"`
+							Album struct {
+								MID  string `json:"mid"`
+								Name string `json:"name"`
+							} `json:"album"`
+							MV struct {
+								VID string `json:"vid"`
+							} `json:"mv"`
+						} `json:"list"`
+					} `json:"song"`
+				} `json:"body"`
+			} `json:"data"`
+		} `json:"req_1"`
+	}
+	if err := json.Unmarshal(data, &out); err != nil {
 		return nil, err
 	}
 	var res []SearchResult
-	for _, s := range out.Data.Song.List {
-		artist := ""
-		if len(s.Singer) > 0 {
-			artist = s.Singer[0].Name
+	for _, s := range out.Req1.Data.Body.Song.List {
+		if s.MID == "" {
+			continue
+		}
+		names := make([]string, 0, len(s.Singer))
+		for _, sg := range s.Singer {
+			names = append(names, sg.Name)
 		}
 		cover := ""
-		if s.AlbumMID != "" {
-			cover = "https://y.gtimg.cn/music/photo_new/T002R300x300M000" + s.AlbumMID + ".jpg"
+		if s.Album.MID != "" {
+			cover = "https://y.gtimg.cn/music/photo_new/T002R300x300M000" + s.Album.MID + ".jpg"
 		}
 		res = append(res, SearchResult{
-			ID: s.SongMID, Source: "qq", Title: s.SongName, Artist: artist,
-			Album: s.AlbumName, Duration: s.Interval, Cover: cover,
+			ID: s.MID, Source: "qq", Title: s.Name, Artist: strings.Join(names, "、"),
+			Album: s.Album.Name, Duration: s.Interval, Cover: cover, MVID: s.MV.VID,
 		})
 	}
 	return res, nil
@@ -297,43 +404,49 @@ func searchKuwo(kw string) ([]SearchResult, error) {
 	return res, nil
 }
 
+// searchMigu 咪咕搜索：旧 MIGUM2.0 search_all.do 海外出口只回空 success，
+// 改 PC 端 app.u.nf.migu.cn 接口（https TLS 超时、http 可用，2026-12-30 实测）；
+// ID 用 copyrightId（LX mg 源 songmid 即 copyrightId）。
 func searchMigu(kw string) ([]SearchResult, error) {
-	u := "https://pd.musicapp.migu.cn/MIGUM2.0/v1.0/content/search_all.do?text=" + url.QueryEscape(kw) + "&pageNo=1&pageSize=30&searchSwitch=%7B%22song%22%3A1%7D"
-	var out struct {
-		SongResultData struct {
-			Result []struct {
-				ID      string `json:"id"`
-				Name    string `json:"name"`
-				Singers []struct {
-					Name string `json:"name"`
-				} `json:"singers"`
-				Albums []struct {
-					Name string `json:"name"`
-				} `json:"albums"`
-				ImgItems []struct {
-					Img string `json:"img"`
-				} `json:"imgItems"`
-			} `json:"result"`
-		} `json:"songResultData"`
+	u := "http://app.u.nf.migu.cn/pc/resource/song/item/search/v1.0?text=" + url.QueryEscape(kw) + "&pageNo=1&pageSize=30"
+	headers := map[string]string{
+		"appid": "h5", "channel": "014X031", "subchannel": "014X031",
+		"platform": "H5", "ua": "Android_migu", "version": "6.8.8",
+		"Referer": "https://music.migu.cn/",
 	}
-	headers := map[string]string{"channel": "0146951", "Referer": "https://music.migu.cn/"}
-	if err := httpGetJSON(u, headers, &out); err != nil {
+	var list []struct {
+		CopyrightID string `json:"copyrightId"`
+		SongName    string `json:"songName"`
+		Album       string `json:"album"`
+		Duration    int    `json:"duration"`
+		Img2        string `json:"img2"`
+		Img3        string `json:"img3"`
+		SingerList  []struct {
+			Name string `json:"name"`
+		} `json:"singerList"`
+	}
+	if err := httpGetJSON(u, headers, &list); err != nil {
 		return nil, err
 	}
 	var res []SearchResult
-	for _, s := range out.SongResultData.Result {
-		artist, album, cover := "", "", ""
-		if len(s.Singers) > 0 {
-			artist = s.Singers[0].Name
+	for _, s := range list {
+		if s.CopyrightID == "" {
+			continue
 		}
-		if len(s.Albums) > 0 {
-			album = s.Albums[0].Name
+		names := make([]string, 0, len(s.SingerList))
+		for _, sg := range s.SingerList {
+			names = append(names, sg.Name)
 		}
-		if len(s.ImgItems) > 0 {
-			cover = s.ImgItems[0].Img
+		cover := s.Img3
+		if cover == "" {
+			cover = s.Img2
+		}
+		if strings.HasPrefix(cover, "/") {
+			cover = "https://d.musicapp.migu.cn" + cover
 		}
 		res = append(res, SearchResult{
-			ID: s.ID, Source: "migu", Title: s.Name, Artist: artist, Album: album, Cover: cover,
+			ID: s.CopyrightID, Source: "migu", Title: s.SongName,
+			Artist: strings.Join(names, "、"), Album: s.Album, Duration: s.Duration, Cover: cover,
 		})
 	}
 	return res, nil

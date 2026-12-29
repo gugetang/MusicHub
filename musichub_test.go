@@ -141,8 +141,9 @@ func TestDedupeResults(t *testing.T) {
 		{ID: "4", Source: "kuwo", Title: "夜曲", Artist: "周杰伦"},
 	}
 	out := dedupeResults(in)
-	if len(out) != 3 {
-		t.Fatalf("dedupe len=%d want 3: %+v", len(out), out)
+	// 只同源去重：跨源同名歌保留（源切换条数真实），4 条全留
+	if len(out) != 4 {
+		t.Fatalf("dedupe len=%d want 4: %+v", len(out), out)
 	}
 	if out[0].Source != "netease" {
 		t.Errorf("first kept source=%s", out[0].Source)

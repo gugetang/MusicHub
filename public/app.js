@@ -696,8 +696,9 @@ function switchView(view) {
   if (view === 'admin' && !isAdmin()) { toast(currentUser ? '仅管理员可进入后台' : '请先登录'); if (!currentUser) openAuth('login'); return; }
   state.view = view;
   $$('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
-  $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === view));
-  $$('.tab-item').forEach(b => b.classList.toggle('active', b.dataset.view === view || (view === 'library' && b.dataset.view === 'playlists')));
+  const navView = view === 'search' ? 'discover' : view; // 搜索无导航项，归发现高亮
+  $$('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.view === navView));
+  $$('.tab-item').forEach(b => b.classList.toggle('active', b.dataset.view === navView || (view === 'library' && b.dataset.view === 'playlists')));
   window.scrollTo(0, 0);
   if (view === 'discover' && !state.loaded.discover) loadDiscover(state.currentChart);
   if (view === 'library') loadLibrary();
@@ -814,11 +815,38 @@ $('#scan-btn').addEventListener('click', async e => {
 
 /* ---------- 聚合搜索：歌曲 / MV 分开 ---------- */
 let searchType = 'song', lastSearchQuery = '';
+/* 源切换：全部/网易云/QQ/酷狗/酷我/咪咕，前端过滤不重新请求 */
+const SEARCH_SOURCES = ['netease', 'qq', 'kugou', 'kuwo', 'migu'];
+let searchSongs = [], searchSource = 'netease';
+function renderSearchSourceTabs() {
+  const wrap = $('#search-source-tabs');
+  if (!wrap) return;
+  wrap.hidden = searchType !== 'song' || !searchSongs.length;
+  if (wrap.hidden) { wrap.innerHTML = ''; return; }
+  const counts = {};
+  searchSongs.forEach(x => { counts[x.source] = (counts[x.source] || 0) + 1; });
+  const tabs = SEARCH_SOURCES.map(src => [src, SOURCE_LABEL[src] || src, counts[src] || 0])
+    .concat([['all', '全部', searchSongs.length]]);
+  wrap.innerHTML = '';
+  tabs.forEach(([src, label, n]) => {
+    const b = document.createElement('button');
+    b.className = 'src-tab' + (searchSource === src ? ' active' : '');
+    b.dataset.source = src;
+    b.innerHTML = esc(label) + '<span class="src-count">' + n + '</span>';
+    b.addEventListener('click', () => { searchSource = src; renderSearchSourceTabs(); renderSearchResults(); });
+    wrap.appendChild(b);
+  });
+}
+function renderSearchResults() {
+  const list = searchSource === 'all' ? searchSongs : searchSongs.filter(x => x.source === searchSource);
+  renderSongs($('#search-results'), list, { empty: '该源没有搜到相关歌曲' });
+}
 function switchSearchTab(type) {
   searchType = type === 'mv' ? 'mv' : 'song';
   $$('.stab[data-stab]').forEach(b => b.classList.toggle('active', b.dataset.stab === searchType));
   $('#search-results').hidden = searchType !== 'song';
   $('#mv-results').hidden = searchType !== 'mv';
+  renderSearchSourceTabs();
 }
 $$('.stab[data-stab]').forEach(b => b.addEventListener('click', () => {
   switchSearchTab(b.dataset.stab);
@@ -863,7 +891,8 @@ async function doSearch(q, type) {
       if (prefs.search_history) {
         try { localStorage.setItem('musichub-search', JSON.stringify({ q, results: songs.map(stableSong) })); } catch (err) { /* 忽略 */ }
       }
-      renderSongs($('#search-results'), songs, { empty: '没有搜到相关歌曲' });
+      searchSongs = songs; searchSource = 'netease';
+      renderSearchSourceTabs(); renderSearchResults();
     }
   } catch (err) {
     if (mySeq !== seq.search) return;
@@ -874,9 +903,27 @@ async function doSearch(q, type) {
 }
 $('#search-form').addEventListener('submit', e => {
   e.preventDefault();
+  clearTimeout(searchDebounce);
   doSearch($('#search-input').value, searchType);
 });
-$('#search-cancel').addEventListener('click', () => { $('#search-input').value = ''; switchView('discover'); });
+/* 输入即搜：防抖 500ms，中文输入法组字期间不搜 */
+let searchDebounce = null, searchComposing = false;
+$('#search-input').addEventListener('compositionstart', () => { searchComposing = true; });
+$('#search-input').addEventListener('compositionend', e => { searchComposing = false; e.currentTarget.dispatchEvent(new Event('input')); });
+$('#search-input').addEventListener('input', e => {
+  const top = $('#topbar-search-input'); if (top) top.value = e.currentTarget.value;
+  clearTimeout(searchDebounce);
+  if (searchComposing) return;
+  const q = e.currentTarget.value.trim();
+  if (!q) return;
+  searchDebounce = setTimeout(() => { if (q + '|' + searchType !== lastSearchQuery) doSearch(q, searchType); }, 500);
+});
+$('#search-cancel').addEventListener('click', () => {
+  clearTimeout(searchDebounce);
+  $('#search-input').value = '';
+  const top = $('#topbar-search-input'); if (top) top.value = '';
+  switchView('discover');
+});
 $('#search-back').addEventListener('click', () => switchView('discover'));
 
 /* ---------- 歌单 ---------- */
@@ -1646,8 +1693,9 @@ function restoreSearch() {
   try {
     const saved = JSON.parse(localStorage.getItem('musichub-search') || 'null');
     if (saved && saved.q && Array.isArray(saved.results) && saved.results.length) {
-      $('#search-input').value = saved.q;
-      renderSongs($('#search-results'), saved.results.map(s => norm(s, s.source)), { empty: '没有搜到相关歌曲' });
+      $('#search-input').value = saved.q; const top = $('#topbar-search-input'); if (top) top.value = saved.q;
+      searchSongs = saved.results.map(s => norm(s, s.source)); searchSource = 'netease';
+      renderSearchSourceTabs(); renderSearchResults();
     }
   } catch (e) { /* 忽略 */ }
 }
@@ -1816,6 +1864,7 @@ function applyLanguage() {
   document.documentElement.lang = prefs.language === 'en' ? 'en' : 'zh-CN';
   $$('[data-i18n]').forEach(el => { const k = el.dataset.i18n; if (dict[k]) el.textContent = dict[k]; });
   const si = $('#search-input'); if (si) si.placeholder = dict.searchHint;
+  const ti = $('#topbar-search-input'); if (ti) ti.placeholder = dict.searchHint;
   const av = $('#discover-avatar');
   if (av && !currentUser) av.textContent = dict.login;
 }
@@ -1846,7 +1895,7 @@ function renderSearchHistory() {
   list.forEach(q => {
     const b = document.createElement('button');
     b.className = 'category-chip'; b.textContent = q;
-    b.addEventListener('click', () => { $('#search-input').value = q; doSearch(q, searchType); });
+    b.addEventListener('click', () => { $('#search-input').value = q; const top = $('#topbar-search-input'); if (top) top.value = q; doSearch(q, searchType); });
     box.appendChild(b);
   });
 }
@@ -1996,7 +2045,23 @@ function switchDiscoverTab(tab) {
   if (tab === 'artists') renderArtists();
 }
 $$('.dtab').forEach(b => b.addEventListener('click', () => switchDiscoverTab(b.dataset.dtab)));
-$('#discover-search-entry').addEventListener('click', () => { switchView('search'); setTimeout(() => $('#search-input').focus(), 50); });
+/* 顶部搜索框取代搜索导航：聚焦进搜索页，输入接续到搜索页输入框 */
+function enterSearch() {
+  const top = $('#topbar-search-input'), input = $('#search-input');
+  if (top && input) input.value = top.value;
+  switchView('search');
+  setTimeout(() => { input.focus(); const n = input.value.length; try { input.setSelectionRange(n, n); } catch (e) { /* 忽略 */ } }, 50);
+}
+$('#topbar-search-input').addEventListener('focus', enterSearch);
+$('#discover-search-entry').addEventListener('submit', e => {
+  e.preventDefault();
+  enterSearch();
+  const q = $('#topbar-search-input').value.trim();
+  if (q) doSearch(q, searchType);
+});
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); enterSearch(); }
+});
 $('#hero-banner').addEventListener('click', () => gotoChart('new'));
 $('#hero-play').addEventListener('click', e => {
   e.stopPropagation();
@@ -2042,7 +2107,7 @@ function renderArtists() {
       + '<span class="artist-meta">热门歌曲中 ' + a.count + ' 首</span>';
     card.addEventListener('click', () => {
       switchView('search');
-      $('#search-input').value = a.name;
+      $('#search-input').value = a.name; const top = $('#topbar-search-input'); if (top) top.value = a.name;
       doSearch(a.name, 'song');
     });
     grid.appendChild(card);

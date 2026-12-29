@@ -299,6 +299,11 @@ body.cover-anim.is-playing .player-cover img{animation:coverZoom 10s ease-in-out
 .stab{flex:1;padding:12px;font-size:17px;color:var(--muted);font-weight:600;border-bottom:3px solid transparent}
 .stab.active{color:var(--text);font-weight:800;border-bottom-color:var(--accent)}
 .stab:disabled{opacity:.4}
+.source-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:-4px 0 14px}
+.source-tabs[hidden]{display:none}
+.src-tab{padding:7px 14px;border-radius:999px;border:1px solid var(--line);color:var(--muted);font-size:14px;font-weight:600;background:var(--card)}
+.src-tab.active{color:#fff;background:var(--accent);border-color:var(--accent)}
+.src-tab .src-count{opacity:.75;font-size:12px;margin-left:4px}
 .small-title{font-size:16px!important}
 .mv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:20px}
 .mv-grid .empty{grid-column:1/-1}
@@ -564,3 +569,7 @@ body.share-mode #tab-bar{display:none}
 .song-menu-item:hover{background:var(--accent-soft)}
 .song-menu-item.danger{color:#e03131}
 .song-menu-item svg{flex:none}
+/* 顶部搜索框为真输入框（取代搜索导航项） */
+.topbar-search input{flex:1;min-width:0;border:none;outline:none;background:transparent;color:var(--text);font:inherit;font-size:14px;padding:0}
+.topbar-search input::placeholder{color:var(--muted)}
+.topbar-search:focus-within{box-shadow:0 0 0 3px rgba(250,45,72,.14)}

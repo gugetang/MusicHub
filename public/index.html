@@ -21,7 +21,6 @@
     <div class="logo"><span class="logo-icon">♪</span><span class="logo-text">音乐<small>MUSIC</small></span></div>
     <nav id="side-nav">
       <button class="nav-item active" data-view="discover"><span class="nav-ico">◎</span><span data-i18n="discover">发现</span></button>
-      <button class="nav-item" data-view="search"><span class="nav-ico">⌕</span><span data-i18n="search">搜索</span></button>
       <button class="nav-item" data-view="library"><span class="nav-ico">♫</span><span data-i18n="library">曲库</span></button>
       <button class="nav-item" data-view="playlists"><span class="nav-ico">☰</span><span data-i18n="playlists">歌单</span></button>
       <button class="nav-item" data-view="mine"><span class="nav-ico">◉</span><span data-i18n="mine">我的</span></button>
@@ -97,7 +96,7 @@
           <button class="dtab" data-dtab="artists" data-i18n="artists">歌手</button>
           <button class="dtab" data-dtab="categories" data-i18n="categories">分类</button>
         </div>
-        <button class="topbar-search" id="discover-search-entry"><span>⌕</span><span data-i18n="searchHint">搜索歌曲、歌手、歌单</span><kbd>⌘K</kbd></button>
+        <form class="topbar-search" id="discover-search-entry" role="search"><span aria-hidden="true">⌕</span><input id="topbar-search-input" type="search" placeholder="搜索歌曲、歌手、歌单" autocomplete="off" aria-label="搜索"><kbd>⌘K</kbd></form>
         <button class="avatar-btn" id="discover-avatar" aria-label="我的">登录</button>
       </div>
 
@@ -159,6 +158,7 @@
         <button class="stab active" data-stab="song" data-i18n="songs">歌曲</button>
         <button class="stab" data-stab="mv">MV</button>
       </div>
+      <div class="source-tabs" id="search-source-tabs" hidden></div>
       <div id="search-results" class="song-list card-list"><div class="empty">输入关键词，聚合搜索各大平台</div></div>
       <div id="mv-results" class="mv-grid" hidden><div class="empty">搜索后在这里看 MV</div></div>
     </section>
@@ -364,7 +364,6 @@
 
 <nav id="tab-bar">
   <button class="tab-item active" data-view="discover"><span>◎</span><em data-i18n="discover">发现</em></button>
-  <button class="tab-item" data-view="search"><span>⌕</span><em data-i18n="search">搜索</em></button>
   <button class="tab-item" data-view="playlists"><span>♫</span><em data-i18n="playlists">歌单</em></button>
   <button class="tab-item" data-view="mine"><span>◉</span><em data-i18n="mine">我的</em></button>
 </nav>
