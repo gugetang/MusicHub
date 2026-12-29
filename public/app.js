@@ -91,11 +91,15 @@ function songRow(song, opts) {
     + badge(song.source)
     + '<span class="song-dur">' + (song.duration ? fmt(song.duration) : '') + '</span>'
     + '<span class="row-actions">'
+    + '<button class="mini-btn dl-btn" title="下载" aria-label="下载">⬇</button>'
+    + '<button class="mini-btn up-btn" title="上传到云盘" aria-label="上传到云盘">☁</button>'
     + '<button class="mini-btn add-btn" title="加入歌单" aria-label="加入歌单">＋</button>'
     + (opts.removable ? '<button class="mini-btn danger remove-btn" title="从歌单移除" aria-label="从歌单移除">✕</button>' : '')
     + '</span>';
   row.addEventListener('click', () => { if (opts.onPlay) opts.onPlay(); });
   $('.add-btn', row).addEventListener('click', e => { e.stopPropagation(); openAddModal(song); });
+  $('.dl-btn', row).addEventListener('click', e => { e.stopPropagation(); downloadSong(song); });
+  $('.up-btn', row).addEventListener('click', e => { e.stopPropagation(); uploadSong(song); });
   const rm = $('.remove-btn', row);
   if (rm) rm.addEventListener('click', e => { e.stopPropagation(); if (opts.onRemove) opts.onRemove(); });
   return row;
@@ -635,6 +639,8 @@ async function loadSettings() {
     f.music_dir.value = d.music_dir || '';
     f.openlist_url.value = d.openlist_url || '';
     f.openlist_username.value = d.openlist_username || '';
+    f.openlist_root.value = d.openlist_root || '/';
+    f.openlist_exts.value = d.openlist_exts || '';
     f.openlist_password.value = '';
     f.openlist_password.placeholder = d.openlist_password_set ? '已设置，留空表示不修改' : '未设置';
     f.subsonic_username.value = d.subsonic_username || '';
@@ -656,6 +662,8 @@ $('#settings-form').addEventListener('submit', async e => {
         music_dir: f.music_dir.value.trim(),
         openlist_url: f.openlist_url.value.trim(),
         openlist_username: f.openlist_username.value.trim(),
+        openlist_root: f.openlist_root.value.trim() || '/',
+        openlist_exts: f.openlist_exts.value.trim(),
         openlist_password: f.openlist_password.value, // 空 = 不改
         subsonic_username: f.subsonic_username.value.trim(),
         subsonic_password: f.subsonic_password.value, // 空 = 不改
@@ -683,3 +691,32 @@ setupMediaSessionHandlers();
 restoreState();
 renderQueue();
 loadDiscover();
+
+/* ---------- 下载 / 上传云盘 ---------- */
+function songParams(song) {
+  return 'source=' + encodeURIComponent(song.source)
+    + '&id=' + encodeURIComponent(song.ref_id || song.id || '')
+    + '&name=' + encodeURIComponent(song.title || '')
+    + '&singer=' + encodeURIComponent(song.artist || '')
+    + (song.stream && !song.stream.startsWith('/') ? '&stream=' + encodeURIComponent(song.stream) : '');
+}
+function downloadSong(song) {
+  if (song.stream && song.stream.startsWith('/')) { toast('本地/OpenList 歌曲请在原位置下载'); return; }
+  toast('正在准备下载…');
+  const a = document.createElement('a');
+  a.href = '/api/download?' + songParams(song);
+  a.download = '';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+async function uploadSong(song) {
+  if (song.stream && song.stream.startsWith('/')) { toast('本地/OpenList 歌曲无需上传'); return; }
+  toast('正在上传到云盘…');
+  try {
+    const d = await api('/api/upload-cloud', { method: 'POST', body: JSON.stringify({
+      source: song.source, id: String(song.ref_id || song.id || ''),
+      name: song.title, singer: song.artist,
+      stream: song.stream && !song.stream.startsWith('/') ? song.stream : '',
+    })});
+    toast('已上传：' + d.path);
+  } catch (e) { toast('上传失败：' + e.message); }
+}
