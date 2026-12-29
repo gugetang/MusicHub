@@ -168,7 +168,30 @@ func main() {
 
 	mux.HandleFunc("/api/openlist/list", func(w http.ResponseWriter, r *http.Request) {
 		app.syncOpenListConfig()
-		items, err := app.openlist.list(r.URL.Query().Get("path"))
+		p := r.URL.Query().Get("path")
+		if p == "" {
+			p = store.getSetting("openlist_root", envOr("OPENLIST_ROOT", "/"))
+		}
+		items, err := app.openlist.list(p)
+		if err == nil {
+			exts := map[string]bool{}
+			for _, e := range strings.Split(store.getSetting("openlist_exts", "mp3,flac,m4a,ogg,wav,aac,opus"), ",") {
+				e = strings.TrimSpace(strings.ToLower(e))
+				if e != "" {
+					if !strings.HasPrefix(e, ".") {
+						e = "." + e
+					}
+					exts[e] = true
+				}
+			}
+			filtered := items[:0]
+			for _, it := range items {
+				if it.IsDir || exts[strings.ToLower(pathExt(it.Name))] {
+					filtered = append(filtered, it)
+				}
+			}
+			items = filtered
+		}
 		if err != nil {
 			writeJSON(w, 502, map[string]string{"error": err.Error()})
 			return
@@ -251,6 +274,8 @@ func main() {
 				"music_dir":             app.musicDir(),
 				"openlist_url":          store.getSetting("openlist_url", envOr("OPENLIST_URL", "")),
 				"openlist_username":     store.getSetting("openlist_username", envOr("OPENLIST_USERNAME", "")),
+				"openlist_root":         store.getSetting("openlist_root", envOr("OPENLIST_ROOT", "/")),
+				"openlist_exts":         store.getSetting("openlist_exts", "mp3,flac,m4a,ogg,wav,aac,opus"),
 				"openlist_password_set": store.getSetting("openlist_password", envOr("OPENLIST_PASSWORD", "")) != "",
 				"subsonic_username":     store.getSetting("subsonic_username", "admin"),
 				"subsonic_password_set": store.getSetting("subsonic_password", "") != "",
@@ -266,7 +291,7 @@ func main() {
 				writeJSON(w, 400, map[string]string{"error": err.Error()})
 				return
 			}
-			for _, k := range []string{"music_dir", "openlist_url", "openlist_username", "subsonic_username", "resolve_url_template", "lx_source_url", "lx_source_script"} {
+			for _, k := range []string{"music_dir", "openlist_url", "openlist_username", "openlist_root", "openlist_exts", "subsonic_username", "resolve_url_template", "lx_source_url", "lx_source_script"} {
 				if v, ok := body[k]; ok {
 					store.setSetting(k, v)
 				}
