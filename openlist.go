@@ -193,3 +193,45 @@ func pathExt(p string) string {
 	}
 	return ""
 }
+
+// upload 上传文件到 OpenList（PUT /api/fs/put，File-Path 头）
+func (c *OpenListClient) upload(destPath string, data []byte) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for attempt := 0; attempt < 2; attempt++ {
+		if c.token == "" {
+			if err := c.loginLocked(); err != nil {
+				return err
+			}
+		}
+		req, err := http.NewRequest(http.MethodPut, c.baseURL+"/api/fs/put", bytes.NewReader(data))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", c.token)
+		req.Header.Set("File-Path", destPath)
+		req.Header.Set("Content-Length", fmt.Sprint(len(data)))
+		resp, err := c.http.Do(req)
+		if err != nil {
+			return err
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		var out struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		}
+		if err := json.Unmarshal(body, &out); err != nil {
+			return fmt.Errorf("OpenList 上传响应解析失败")
+		}
+		if out.Code == 401 && attempt == 0 {
+			c.token = ""
+			continue
+		}
+		if out.Code != 200 {
+			return fmt.Errorf("OpenList 上传失败: %s", out.Message)
+		}
+		return nil
+	}
+	return fmt.Errorf("OpenList 鉴权失败")
+}

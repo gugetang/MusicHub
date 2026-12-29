@@ -166,6 +166,8 @@ func main() {
 		writeJSON(w, 200, map[string]string{"url": u})
 	})
 
+	registerDownloadHandlers(mux, app, store)
+
 	mux.HandleFunc("/api/openlist/list", func(w http.ResponseWriter, r *http.Request) {
 		app.syncOpenListConfig()
 		p := r.URL.Query().Get("path")
