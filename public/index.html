@@ -20,12 +20,10 @@
   <aside id="sidebar">
     <div class="logo"><span class="logo-icon">♪</span> MusicHub</div>
     <nav id="side-nav">
-      <button class="nav-item" data-view="now"><span class="nav-ico">▶</span>现在播放</button>
       <button class="nav-item active" data-view="discover"><span class="nav-ico">◎</span>发现音乐</button>
       <button class="nav-item" data-view="search"><span class="nav-ico">⌕</span>聚合搜索</button>
       <button class="nav-item" data-view="local"><span class="nav-ico">♫</span>本地音乐</button>
       <button class="nav-item" data-view="openlist"><span class="nav-ico">☁</span>OpenList云端</button>
-      <button class="nav-item" data-view="favorites"><span class="nav-ico">♥</span>我的收藏</button>
       <button class="nav-item" data-view="playlists"><span class="nav-ico">☰</span>我的歌单</button>
       <button class="nav-item" data-view="settings"><span class="nav-ico">⚙</span>设置</button>
     </nav>
@@ -35,8 +33,8 @@
   <!-- 主区 -->
   <main id="main">
     <!-- 现在播放 -->
-    <section class="view" id="view-now">
-      <h1 class="view-title">现在播放</h1>
+    <section id="view-now" hidden>
+      <div class="now-head"><h1 class="view-title">现在播放</h1><button class="icon-btn" id="now-close" aria-label="关闭">✕</button></div>
       <div class="now-wrap">
         <div class="now-left">
           <div class="now-cover" id="now-cover"><span id="now-cover-fallback">♪</span><img id="now-cover-img" alt="" hidden></div>
@@ -103,12 +101,6 @@
       <div id="openlist-list" class="song-list card-list"><div class="empty">加载中…</div></div>
     </section>
 
-    <!-- 我的收藏 -->
-    <section class="view" id="view-favorites">
-      <h1 class="view-title">我的收藏</h1>
-      <div id="favorites-list" class="song-list card-list"><div class="empty">加载中…</div></div>
-    </section>
-
     <!-- 我的歌单 -->
     <section class="view" id="view-playlists">
       <h1 class="view-title">我的歌单</h1>
@@ -161,6 +153,7 @@
       <div class="player-artist" id="player-artist">MusicHub</div>
     </div>
     <span id="player-badge"></span>
+    <button class="icon-btn" id="player-fav" title="收藏" aria-label="收藏">♡</button>
   </div>
   <div class="player-center">
     <div class="player-controls">
@@ -184,12 +177,10 @@
 
 <!-- 手机端底部标签栏 -->
 <nav id="tab-bar">
-  <button class="tab-item" data-view="now"><span>▶</span>现在播放</button>
   <button class="tab-item active" data-view="discover"><span>◎</span>发现</button>
   <button class="tab-item" data-view="search"><span>⌕</span>搜索</button>
   <button class="tab-item" data-view="local"><span>♫</span>本地</button>
   <button class="tab-item" data-view="openlist"><span>☁</span>云端</button>
-  <button class="tab-item" data-view="favorites"><span>♥</span>收藏</button>
   <button class="tab-item" data-view="playlists"><span>☰</span>歌单</button>
   <button class="tab-item" data-view="settings"><span>⚙</span>设置</button>
 </nav>

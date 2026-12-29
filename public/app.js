@@ -154,7 +154,7 @@ async function playCurrent(autoplay) {
   if (autoplay !== false) {
     try { await audio.play(); } catch (e) { /* 浏览器策略拦截时静默 */ }
   }
-  updatePlayerUI(); updateMediaSession(); persist(); loadLyrics(song);
+  updatePlayerUI(); updateMediaSession(); persist(); loadLyrics(song); syncPlayerFav();
 }
 function playFromList(list, i) {
   state.queue = list.slice(); state.index = i;
@@ -344,7 +344,8 @@ $('#play-btn').addEventListener('click', togglePlay);
 $('#next-btn').addEventListener('click', () => next(false));
 $('#prev-btn').addEventListener('click', prev);
 $('#mode-btn').addEventListener('click', cycleMode);
-$('#player-song').addEventListener('click', () => switchView('now'));
+$('#player-song').addEventListener('click', () => { document.querySelector('#view-now').hidden = false; });
+$('#now-close').addEventListener('click', () => { document.querySelector('#view-now').hidden = true; });
 const progressEl = $('#progress');
 progressEl.addEventListener('pointerdown', () => { syncProgress.dragging = true; });
 progressEl.addEventListener('input', () => {
@@ -372,7 +373,6 @@ function switchView(view) {
   if (view === 'local' && !state.loaded.local) loadLocal('');
   if (view === 'openlist' && !state.loaded.openlist) loadOpenList(state.openlistPath);
   if (view === 'playlists' && !state.loaded.playlists) loadPlaylists();
-  if (view === 'favorites') loadFavorites();
   if (view === 'settings' && !state.loaded.settings) loadSettings();
   if (view === 'now') renderQueue();
 }
@@ -518,7 +518,23 @@ async function loadPlaylists() {
     const d = await api('/api/playlists');
     state.loaded.playlists = true;
     const pls = d.playlists || [];
-    grid.innerHTML = pls.length ? '' : '<div class="empty">还没有歌单，在上方新建一个</div>';
+    grid.innerHTML = '';
+    const favCard = document.createElement('div');
+    favCard.className = 'playlist-card';
+    favCard.innerHTML = '<div class="playlist-ico" style="color:#fa2d48">♥</div>'
+      + '<div class="playlist-name">我的收藏</div>'
+      + '<div class="playlist-count" id="fav-count">… 首歌曲</div>';
+    favCard.addEventListener('click', () => openFavorites());
+    grid.appendChild(favCard);
+    api('/api/favorites').then(fd => {
+      const el = document.querySelector('#fav-count');
+      if (el) el.textContent = (fd.items || []).length + ' 首歌曲';
+    }).catch(() => {});
+    if (!pls.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty'; empty.textContent = '还没有歌单，在上方新建一个';
+      grid.appendChild(empty);
+    }
     pls.forEach(pl => {
       const card = document.createElement('div');
       card.className = 'playlist-card';
@@ -754,15 +770,19 @@ async function toggleFav(song, btn) {
     state.loaded.favorites = false;
   } catch (e) { toast(e.message); }
 }
-async function loadFavorites() {
+async function openFavorites() {
+  state.playlistId = 'favorites';
+  $('#playlist-detail').hidden = false;
+  $('#playlist-detail-title').textContent = '♥ 我的收藏';
+  const list = $('#playlist-detail-songs');
+  list.innerHTML = '<div class="empty">加载中…</div>';
   try {
     const d = await api('/api/favorites');
-    state.loaded.favorites = true;
     favKeys.clear();
     const songs = (d.items || []).map(it => norm(it));
     songs.forEach(s => favKeys.add(favKey(s)));
-    renderSongs($('#favorites-list'), songs, { empty: '还没有收藏，点歌曲行的 ♡ 收藏' });
-  } catch (e) { toast(e.message); }
+    renderSongs(list, songs, { empty: '还没有收藏，点歌曲行的 ♡ 收藏' });
+  } catch (e) { list.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }
 }
 refreshFavKeys();
 
@@ -848,4 +868,21 @@ audio.addEventListener('timeupdate', () => {
     if (lyricLines[i].t <= t) idx = i; else break;
   }
   if (idx !== lastLyricIdx) { lastLyricIdx = idx; renderLyrics(idx); }
+});
+
+/* 底部播放栏收藏 */
+function syncPlayerFav() {
+  const song = state.queue[state.index];
+  const btn = document.querySelector('#player-fav');
+  if (!btn) return;
+  const on = song && isFav(song);
+  btn.textContent = on ? '♥' : '♡';
+  btn.style.color = on ? '#fa2d48' : '';
+}
+document.querySelector('#player-fav').addEventListener('click', async e => {
+  e.stopPropagation();
+  const song = state.queue[state.index];
+  if (!song) { toast('未在播放'); return; }
+  await toggleFav(song, e.currentTarget);
+  syncPlayerFav();
 });
