@@ -34,7 +34,7 @@ func (s *subsonicServer) authUser(r *http.Request) (int64, bool) {
 	if username == "" {
 		return 0, false
 	}
-	if u, err := s.app.store.userByUsername(username); err == nil {
+	if u, err := s.app.store.userByEmail(username); err == nil { // u 为注册邮箱（大小写不敏感）
 		// 注册用户存在时不再回退旧配置，避免同名旧密码绕过
 		p := q.Get("p")
 		if p == "" || u.Disabled {
@@ -275,7 +275,7 @@ func (s *subsonicServer) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	ownerID, ok := s.authUser(r)
 	if !ok {
-		s.fail(w, r, 40, "Wrong username or password")
+		s.fail(w, r, 40, "Wrong email or password")
 		return
 	}
 	songs, err := s.app.store.listSongs("")

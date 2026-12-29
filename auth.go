@@ -14,12 +14,12 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/mail"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -36,7 +36,8 @@ var passwordIterations = 600_000
 
 type User struct {
 	ID           int64  `json:"id"`
-	Username     string `json:"username"`
+	Email        string `json:"email"`
+	Username     string `json:"username"` // 与 Email 相同（username 列存邮箱），保留兼容旧前端
 	Nickname     string `json:"nickname"`
 	Role         string `json:"role"`
 	Disabled     bool   `json:"disabled"`
@@ -91,7 +92,7 @@ func verifyPassword(password, encoded string) bool {
 	return subtle.ConstantTimeCompare(got, want) == 1
 }
 
-// dummyPasswordHash 让不存在用户也走一遍同等成本校验，减小用户名枚举时序差。
+// dummyPasswordHash 让不存在用户也走一遍同等成本校验，减小邮箱枚举时序差。
 var dummyPasswordHash = sync.OnceValue(func() string {
 	salt := []byte("musichub-dummy!!")
 	dk, _ := pbkdf2.Key(sha256.New, "not-a-real-password", salt, passwordIterations, 32)
@@ -100,7 +101,7 @@ var dummyPasswordHash = sync.OnceValue(func() string {
 		base64.RawStdEncoding.EncodeToString(dk))
 })
 
-// ---- 限速：固定窗口，key=桶+IP(+用户名)。只用 RemoteAddr，不信任 X-Forwarded-For。----
+// ---- 限速：固定窗口，key=桶+IP(+邮箱)。只用 RemoteAddr，不信任 X-Forwarded-For。----
 
 type rateLimiter struct {
 	mu      sync.Mutex
@@ -253,13 +254,16 @@ func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 		return nil, err
 	}
 	u.Disabled = disabled != 0
+	u.Email = u.Username // username 列存邮箱（小写）
 	return &u, nil
 }
 
 const userColumns = `id,username,nickname,password_hash,role,disabled,created_at`
 
-func (s *Store) userByUsername(username string) (*User, error) {
-	return scanUser(s.db.QueryRow(`SELECT `+userColumns+` FROM users WHERE username=? COLLATE NOCASE`, username))
+// userByEmail 按邮箱查用户（trim + 小写后匹配，列本身 COLLATE NOCASE UNIQUE）。
+func (s *Store) userByEmail(email string) (*User, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	return scanUser(s.db.QueryRow(`SELECT `+userColumns+` FROM users WHERE username=? COLLATE NOCASE`, email))
 }
 
 func (s *Store) userByID(id int64) (*User, error) {
@@ -355,18 +359,37 @@ func clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func validateUsername(username string) error {
-	n := utf8.RuneCountInString(username)
-	if n < 3 || n > 32 {
-		return errors.New("用户名需为 3-32 个字符")
+var errInvalidEmail = errors.New("邮箱格式不正确")
+
+// normalizeEmail trim + 转小写并校验邮箱格式，返回规范化邮箱。
+func normalizeEmail(email string) (string, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	if len(email) < 3 || len(email) > 254 || strings.ContainsAny(email, " \t\r\n") {
+		return "", errInvalidEmail
 	}
-	for _, r := range username {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' || r == '.' {
-			continue
+	addr, err := mail.ParseAddress(email)
+	if err != nil || addr.Address != email {
+		return "", errInvalidEmail
+	}
+	local, domain, ok := strings.Cut(email, "@")
+	if !ok || local == "" || len(local) > 64 || strings.HasPrefix(local, ".") || strings.HasSuffix(local, ".") || strings.Contains(local, "..") {
+		return "", errInvalidEmail
+	}
+	labels := strings.Split(domain, ".")
+	if len(labels) < 2 {
+		return "", errInvalidEmail
+	}
+	for _, l := range labels {
+		if l == "" || strings.HasPrefix(l, "-") || strings.HasSuffix(l, "-") {
+			return "", errInvalidEmail
 		}
-		return errors.New("用户名只能包含字母、数字、下划线、连字符和点")
+		for _, r := range l {
+			if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-') {
+				return "", errInvalidEmail
+			}
+		}
 	}
-	return nil
+	return email, nil
 }
 
 func validatePassword(password string) error {
@@ -378,11 +401,15 @@ func validatePassword(password string) error {
 
 var (
 	errRegistrationClosed = errors.New("注册已关闭")
-	errUsernameTaken      = errors.New("用户名已被占用")
+	errEmailTaken         = errors.New("邮箱已被注册")
 )
 
-// registerUser 注册：首个用户为 admin 并认领旧 NULL/0 歌单与收藏；之后为 user。
-func (s *Store) registerUser(username, nickname, password string) (*User, error) {
+// registerUser 注册：邮箱规范化后存入 username 列；首个用户为 admin 并认领旧 NULL/0 歌单与收藏；之后为 user。
+func (s *Store) registerUser(email, nickname, password string) (*User, error) {
+	email, err := normalizeEmail(email)
+	if err != nil {
+		return nil, err
+	}
 	hash, err := hashPassword(password)
 	if err != nil {
 		return nil, err
@@ -414,13 +441,13 @@ func (s *Store) registerUser(username, nickname, password string) (*User, error)
 		role = roleAdmin
 	}
 	if nickname == "" {
-		nickname = username
+		nickname, _, _ = strings.Cut(email, "@") // 默认昵称取邮箱 @ 前部分
 	}
 	res, err := tx.Exec(`INSERT INTO users(username,nickname,password_hash,role) VALUES(?,?,?,?)`,
-		username, nickname, hash, role)
+		email, nickname, hash, role)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
-			return nil, errUsernameTaken
+			return nil, errEmailTaken
 		}
 		return nil, err
 	}
@@ -454,9 +481,9 @@ func decodeJSONBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-func (a *App) authRateLimited(w http.ResponseWriter, r *http.Request, bucket, username string) bool {
-	// IP+用户名与纯 IP 双桶，防单账号爆破与批量注册
-	if !a.limiter().allow(bucket+"|"+clientIP(r)+"|"+strings.ToLower(username), 10, 10*time.Minute) ||
+func (a *App) authRateLimited(w http.ResponseWriter, r *http.Request, bucket, email string) bool {
+	// IP+邮箱与纯 IP 双桶，防单账号爆破与批量注册
+	if !a.limiter().allow(bucket+"|"+clientIP(r)+"|"+strings.ToLower(strings.TrimSpace(email)), 10, 10*time.Minute) ||
 		!a.limiter().allow(bucket+"-ip|"+clientIP(r), 100, 10*time.Minute) {
 		w.Header().Set("Retry-After", "600")
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "尝试过于频繁，请稍后再试"})
@@ -506,20 +533,24 @@ func registerAuthHandlers(mux *http.ServeMux, app *App) {
 			return
 		}
 		var body struct {
-			Username string `json:"username"`
+			Email    string `json:"email"`
+			Username string `json:"username"` // 兼容旧前端，等同 email
 			Nickname string `json:"nickname"`
 			Password string `json:"password"`
 		}
 		if !decodeJSONBody(w, r, &body) {
 			return
 		}
-		body.Username = strings.TrimSpace(body.Username)
+		if body.Email == "" {
+			body.Email = body.Username
+		}
+		email, emailErr := normalizeEmail(body.Email)
 		body.Nickname = strings.TrimSpace(body.Nickname)
-		if app.authRateLimited(w, r, "register", body.Username) {
+		if app.authRateLimited(w, r, "register", body.Email) {
 			return
 		}
-		if err := validateUsername(body.Username); err != nil {
-			writeJSON(w, 400, map[string]string{"error": err.Error()})
+		if emailErr != nil {
+			writeJSON(w, 400, map[string]string{"error": emailErr.Error()})
 			return
 		}
 		if utf8.RuneCountInString(body.Nickname) > 64 {
@@ -530,12 +561,12 @@ func registerAuthHandlers(mux *http.ServeMux, app *App) {
 			writeJSON(w, 400, map[string]string{"error": err.Error()})
 			return
 		}
-		u, err := store.registerUser(body.Username, body.Nickname, body.Password)
+		u, err := store.registerUser(email, body.Nickname, body.Password)
 		if errors.Is(err, errRegistrationClosed) {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
 			return
 		}
-		if errors.Is(err, errUsernameTaken) {
+		if errors.Is(err, errEmailTaken) {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 			return
 		}
@@ -555,24 +586,27 @@ func registerAuthHandlers(mux *http.ServeMux, app *App) {
 			return
 		}
 		var body struct {
-			Username string `json:"username"`
+			Email    string `json:"email"`
+			Username string `json:"username"` // 兼容旧前端，等同 email
 			Password string `json:"password"`
 		}
 		if !decodeJSONBody(w, r, &body) {
 			return
 		}
-		body.Username = strings.TrimSpace(body.Username)
-		if app.authRateLimited(w, r, "login", body.Username) {
+		if body.Email == "" {
+			body.Email = body.Username
+		}
+		if app.authRateLimited(w, r, "login", body.Email) {
 			return
 		}
-		u, err := store.userByUsername(body.Username)
+		u, err := store.userByEmail(body.Email)
 		if err != nil {
 			verifyPassword(body.Password, dummyPasswordHash()) // 等成本，防枚举
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "用户名或密码错误"})
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "邮箱或密码错误"})
 			return
 		}
 		if !verifyPassword(body.Password, u.passwordHash) || u.Disabled {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "用户名或密码错误"})
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "邮箱或密码错误"})
 			return
 		}
 		if !app.issueSession(w, r, u) {

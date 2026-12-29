@@ -1534,7 +1534,7 @@ function requireLogin(hint) {
   openAuth('login', hint || '登录后继续');
   return false;
 }
-function displayName(u) { return (u && (u.nickname || u.username)) || '游客'; }
+function displayName(u) { return (u && (u.nickname || (u.email || u.username || '').split('@')[0])) || '游客'; }
 
 /* ---------- 个人偏好：游客只存本机，登录后与 /api/me/settings 同步 ---------- */
 const PREFS_KEY = 'musichub-prefs-v1';
@@ -1648,8 +1648,8 @@ function bindPrefControls() {
 
 /* ---------- 语言：主要导航/标题中英切换 ---------- */
 const I18N = {
-  zh: { discover:'发现', search:'搜索', library:'曲库', playlists:'歌单', mine:'我的', admin:'管理员后台', nowPlaying:'现在播放', lyrics:'歌词', queue:'播放队列', searchHint:'搜索歌曲、歌手、歌单', recommend:'推荐', rank:'排行', artists:'歌手', categories:'分类', newRelease:'新歌首发', heroTitle:'华语乐坛精选', heroSub:'本周必听 · 热门新歌', daily:'每日推荐', fm:'私人FM', charts:'排行榜', newSongs:'新歌', forYou:'为你推荐', recPlaylists:'推荐歌单', refresh:'刷新', hotArtists:'热门歌手', artistsNote:'按当前热门歌曲中出现的歌手聚合，点歌手搜索其歌曲。', cancel:'取消', searchHistory:'搜索历史', clear:'清除', songs:'歌曲', libraryGuest:'登录后查看本地与云端歌曲', login:'登录', register:'注册', localSongs:'本地歌曲', cloudSongs:'云端歌曲', playlistsGuest:'登录后创建自己的歌单、收藏歌曲', newPlaylist:'新建歌单', backToPlaylists:'返回歌单列表', accountSettings:'账号设置', nickname:'昵称', save:'保存', currentPassword:'当前密码', newPassword:'新密码', changePassword:'修改密码', playbackSettings:'播放设置', theme:'主题', language:'语言', volume:'音量', playMode:'播放模式', sleepTimer:'定时关闭', lyricSize:'歌词字号', coverAnim:'封面动画', searchHistoryToggle:'记录搜索历史', clearHistory:'清除历史', categoryPref:'分类偏好', adminSettings:'后台设置（管理员）', adminHint:'音源、云盘、音乐目录只在后台配置，前台不显示云端文件夹', logout:'退出登录', registration:'注册开关', registrationOpen:'开放新用户注册', scanLibrary:'扫描音乐库', userManagement:'用户管理', serverSettings:'服务器设置', username:'用户名', password:'密码', close:'关闭' },
-  en: { discover:'Discover', search:'Search', library:'Library', playlists:'Playlists', mine:'Me', admin:'Admin', nowPlaying:'Now Playing', lyrics:'Lyrics', queue:'Queue', searchHint:'Search songs, artists, playlists', recommend:'For You', rank:'Charts', artists:'Artists', categories:'Categories', newRelease:'New Release', heroTitle:'Mandopop Picks', heroSub:'Must-hear this week', daily:'Daily', fm:'My FM', charts:'Charts', newSongs:'New', forYou:'For You', recPlaylists:'Playlists', refresh:'Refresh', hotArtists:'Hot Artists', artistsNote:'Grouped from current hot songs. Tap an artist to search.', cancel:'Cancel', searchHistory:'Search history', clear:'Clear', songs:'Songs', libraryGuest:'Log in to see local & cloud songs', login:'Log in', register:'Sign up', localSongs:'Local', cloudSongs:'Cloud', playlistsGuest:'Log in to create playlists and favorites', newPlaylist:'New playlist', backToPlaylists:'Back to playlists', accountSettings:'Account', nickname:'Nickname', save:'Save', currentPassword:'Current password', newPassword:'New password', changePassword:'Change password', playbackSettings:'Playback', theme:'Theme', language:'Language', volume:'Volume', playMode:'Play mode', sleepTimer:'Sleep timer', lyricSize:'Lyric size', coverAnim:'Cover animation', searchHistoryToggle:'Save search history', clearHistory:'Clear history', categoryPref:'Category preference', adminSettings:'Admin settings', adminHint:'Sources & cloud are configured in admin only', logout:'Log out', registration:'Registration', registrationOpen:'Allow new sign-ups', scanLibrary:'Scan library', userManagement:'Users', serverSettings:'Server settings', username:'Username', password:'Password', close:'Close' },
+  zh: { discover:'发现', search:'搜索', library:'曲库', playlists:'歌单', mine:'我的', admin:'管理员后台', nowPlaying:'现在播放', lyrics:'歌词', queue:'播放队列', searchHint:'搜索歌曲、歌手、歌单', recommend:'推荐', rank:'排行', artists:'歌手', categories:'分类', newRelease:'新歌首发', heroTitle:'华语乐坛精选', heroSub:'本周必听 · 热门新歌', daily:'每日推荐', fm:'私人FM', charts:'排行榜', newSongs:'新歌', forYou:'为你推荐', recPlaylists:'推荐歌单', refresh:'刷新', hotArtists:'热门歌手', artistsNote:'按当前热门歌曲中出现的歌手聚合，点歌手搜索其歌曲。', cancel:'取消', searchHistory:'搜索历史', clear:'清除', songs:'歌曲', libraryGuest:'登录后查看本地与云端歌曲', login:'登录', register:'注册', localSongs:'本地歌曲', cloudSongs:'云端歌曲', playlistsGuest:'登录后创建自己的歌单、收藏歌曲', newPlaylist:'新建歌单', backToPlaylists:'返回歌单列表', accountSettings:'账号设置', nickname:'昵称', save:'保存', currentPassword:'当前密码', newPassword:'新密码', changePassword:'修改密码', playbackSettings:'播放设置', theme:'主题', language:'语言', volume:'音量', playMode:'播放模式', sleepTimer:'定时关闭', lyricSize:'歌词字号', coverAnim:'封面动画', searchHistoryToggle:'记录搜索历史', clearHistory:'清除历史', categoryPref:'分类偏好', adminSettings:'后台设置（管理员）', adminHint:'音源、云盘、音乐目录只在后台配置，前台不显示云端文件夹', logout:'退出登录', registration:'注册开关', registrationOpen:'开放新用户注册', scanLibrary:'扫描音乐库', userManagement:'用户管理', serverSettings:'服务器设置', email:'邮箱', password:'密码', close:'关闭' },
+  en: { discover:'Discover', search:'Search', library:'Library', playlists:'Playlists', mine:'Me', admin:'Admin', nowPlaying:'Now Playing', lyrics:'Lyrics', queue:'Queue', searchHint:'Search songs, artists, playlists', recommend:'For You', rank:'Charts', artists:'Artists', categories:'Categories', newRelease:'New Release', heroTitle:'Mandopop Picks', heroSub:'Must-hear this week', daily:'Daily', fm:'My FM', charts:'Charts', newSongs:'New', forYou:'For You', recPlaylists:'Playlists', refresh:'Refresh', hotArtists:'Hot Artists', artistsNote:'Grouped from current hot songs. Tap an artist to search.', cancel:'Cancel', searchHistory:'Search history', clear:'Clear', songs:'Songs', libraryGuest:'Log in to see local & cloud songs', login:'Log in', register:'Sign up', localSongs:'Local', cloudSongs:'Cloud', playlistsGuest:'Log in to create playlists and favorites', newPlaylist:'New playlist', backToPlaylists:'Back to playlists', accountSettings:'Account', nickname:'Nickname', save:'Save', currentPassword:'Current password', newPassword:'New password', changePassword:'Change password', playbackSettings:'Playback', theme:'Theme', language:'Language', volume:'Volume', playMode:'Play mode', sleepTimer:'Sleep timer', lyricSize:'Lyric size', coverAnim:'Cover animation', searchHistoryToggle:'Save search history', clearHistory:'Clear history', categoryPref:'Category preference', adminSettings:'Admin settings', adminHint:'Sources & cloud are configured in admin only', logout:'Log out', registration:'Registration', registrationOpen:'Allow new sign-ups', scanLibrary:'Scan library', userManagement:'Users', serverSettings:'Server settings', email:'Email', password:'Password', close:'Close' },
 };
 function applyLanguage() {
   const dict = I18N[prefs.language] || I18N.zh;
@@ -1729,7 +1729,7 @@ function openAuth(mode, hint) {
   $('#auth-hint').textContent = hint || (firstUser ? '首个注册用户将成为管理员' : '');
   $('#auth-error').hidden = true;
   syncAuthTabs();
-  setTimeout(() => { const u = $('#auth-username'); if (u) u.focus(); }, 50);
+  setTimeout(() => { const u = $('#auth-email'); if (u) u.focus(); }, 50);
 }
 function closeAuth() { $('#auth-mask').hidden = true; }
 function syncAuthTabs() {
@@ -1753,15 +1753,15 @@ $('#auth-close').addEventListener('click', closeAuth);
 $('#auth-mask').addEventListener('click', e => { if (e.target === e.currentTarget) closeAuth(); });
 $('#auth-form').addEventListener('submit', async e => {
   e.preventDefault();
-  const username = $('#auth-username').value.trim();
+  const email = $('#auth-email').value.trim().toLowerCase();
   const password = $('#auth-password').value;
   const nickname = $('#auth-nickname').value.trim();
   const btn = $('#auth-submit'), err = $('#auth-error');
-  if (!username || !password) return;
+  if (!email || !password) return;
   btn.disabled = true; err.hidden = true;
   try {
     const path = authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
-    const body = authMode === 'register' ? { username, password, nickname } : { username, password };
+    const body = authMode === 'register' ? { email, password, nickname } : { email, password };
     const d = await api(path, { method: 'POST', body: JSON.stringify(body), silent401: true });
     if (d && d.user) currentUser = d.user;
     else await loadAuth();
@@ -2028,7 +2028,7 @@ async function renderMine() {
   } else {
     head.innerHTML = '<div class="mine-avatar">' + esc(displayName(currentUser).slice(0, 1).toUpperCase()) + '</div>'
       + '<div class="mine-id"><div class="mine-name">' + esc(displayName(currentUser)) + '</div>'
-      + '<div class="mine-sub">ID: ' + esc(currentUser.username || '') + (isAdmin() ? ' <span class="role-badge">管理员</span>' : '') + '</div>'
+      + '<div class="mine-sub">' + esc(currentUser.email || currentUser.username || '') + (isAdmin() ? ' <span class="role-badge">管理员</span>' : '') + '</div>'
       + '<div class="mine-sub">● 已登录</div></div>';
     $('#profile-nickname').value = currentUser.nickname || '';
   }
@@ -2163,7 +2163,7 @@ async function loadAdminUsers() {
       const isSelf = currentUser && String(u.id) === String(currentUser.id);
       row.innerHTML = '<span class="avatar-dot">' + esc(displayName(u).slice(0, 1).toUpperCase()) + '</span>'
         + '<span class="admin-user-info"><strong>' + esc(displayName(u)) + '</strong>'
-        + '<small>' + esc(u.username || '') + (u.created_at ? ' · ' + esc(String(u.created_at).slice(0, 10)) : '') + (isSelf ? ' · 本人' : '') + '</small></span>'
+        + '<small>' + esc(u.email || u.username || '') + (u.created_at ? ' · ' + esc(String(u.created_at).slice(0, 10)) : '') + (isSelf ? ' · 本人' : '') + '</small></span>'
         + '<select class="admin-role" ' + (isSelf ? 'disabled' : '') + '><option value="user">用户</option><option value="admin">管理员</option></select>'
         + '<label class="admin-disable"><input type="checkbox" class="admin-disabled" ' + (isSelf ? 'disabled' : '') + '> 禁用</label>';
       const roleSel = $('.admin-role', row), dis = $('.admin-disabled', row);

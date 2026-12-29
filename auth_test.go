@@ -53,12 +53,12 @@ func sessionCookieFrom(t *testing.T, rec *httptest.ResponseRecorder) *http.Cooki
 	return nil
 }
 
-func registerViaHTTP(t *testing.T, handler http.Handler, username, password string) (*httptest.ResponseRecorder, *http.Cookie) {
+func registerViaHTTP(t *testing.T, handler http.Handler, email, password string) (*httptest.ResponseRecorder, *http.Cookie) {
 	t.Helper()
 	rec := authReq(t, handler, http.MethodPost, "/api/auth/register",
-		fmt.Sprintf(`{"username":%q,"password":%q}`, username, password), nil)
+		fmt.Sprintf(`{"email":%q,"password":%q}`, email, password), nil)
 	if rec.Code != 200 {
-		t.Fatalf("register %s: %d %s", username, rec.Code, rec.Body.String())
+		t.Fatalf("register %s: %d %s", email, rec.Code, rec.Body.String())
 	}
 	return rec, sessionCookieFrom(t, rec)
 }
@@ -81,15 +81,15 @@ func TestFirstAdminRegistrationSwitchAndMe(t *testing.T) {
 	if me["user"] != nil || me["first_user"] != true || me["registration_open"] != true {
 		t.Fatalf("游客 me 异常: %v", me)
 	}
-	rec, adminCookie := registerViaHTTP(t, handler, "alice", "alicepass123")
+	rec, adminCookie := registerViaHTTP(t, handler, "alice@example.com", "alicepass123")
 	if !adminCookie.HttpOnly || adminCookie.SameSite != http.SameSiteLaxMode || adminCookie.MaxAge != int(sessionTTL.Seconds()) {
 		t.Errorf("cookie 属性异常: %+v", adminCookie)
 	}
 	user := decodeMap(t, rec)["user"].(map[string]any)
-	if user["role"] != "admin" || user["username"] != "alice" || user["disabled"] != false {
+	if user["role"] != "admin" || user["email"] != "alice@example.com" || user["nickname"] != "alice" || user["disabled"] != false {
 		t.Fatalf("首个用户应为 admin: %v", user)
 	}
-	_, bobCookie := registerViaHTTP(t, handler, "bob", "bobpass12345")
+	_, bobCookie := registerViaHTTP(t, handler, "bob@example.com", "bobpass12345")
 	rec = authReq(t, handler, http.MethodGet, "/api/auth/me", "", bobCookie)
 	if got := decodeMap(t, rec)["user"].(map[string]any)["role"]; got != "user" {
 		t.Fatalf("第二个用户 role=%v want user", got)
@@ -99,7 +99,7 @@ func TestFirstAdminRegistrationSwitchAndMe(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("关闭注册: %d %s", rec.Code, rec.Body.String())
 	}
-	rec = authReq(t, handler, http.MethodPost, "/api/auth/register", `{"username":"carol","password":"carolpass123"}`, nil)
+	rec = authReq(t, handler, http.MethodPost, "/api/auth/register", `{"email":"carol@example.com","password":"carolpass123"}`, nil)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("注册关闭时应 403, got %d %s", rec.Code, rec.Body.String())
 	}
@@ -114,18 +114,35 @@ func TestFirstAdminRegistrationSwitchAndMe(t *testing.T) {
 		t.Fatalf("普通用户改注册开关应 403, got %d", rec.Code)
 	}
 	authReq(t, handler, http.MethodPut, "/api/admin/registration", `{"registration_open":true}`, adminCookie)
-	registerViaHTTP(t, handler, "carol", "carolpass123")
-	// 重名冲突
-	rec = authReq(t, handler, http.MethodPost, "/api/auth/register", `{"username":"ALICE","password":"alicepass123"}`, nil)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("重名（大小写不敏感）应 409, got %d", rec.Code)
+	registerViaHTTP(t, handler, "carol@example.com", "carolpass123")
+	// 重复邮箱冲突（大小写不敏感）
+	rec = authReq(t, handler, http.MethodPost, "/api/auth/register", `{"email":"ALICE@EXAMPLE.COM","password":"alicepass123"}`, nil)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "邮箱已被注册") {
+		t.Fatalf("重复邮箱（大小写不敏感）应 409 邮箱已被注册, got %d %s", rec.Code, rec.Body.String())
+	}
+	// 非邮箱格式拒绝
+	for _, bad := range []string{"alice", "alice@", "@example.com", "alice@example", "a b@example.com", "alice@@example.com"} {
+		rec = authReq(t, handler, http.MethodPost, "/api/auth/register",
+			fmt.Sprintf(`{"email":%q,"password":"alicepass123"}`, bad), nil)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "邮箱格式不正确") {
+			t.Fatalf("非法邮箱 %q 应 400 邮箱格式不正确, got %d %s", bad, rec.Code, rec.Body.String())
+		}
+	}
+	// 登录邮箱大小写/空格不敏感，错误文案为邮箱相关
+	rec = authReq(t, handler, http.MethodPost, "/api/auth/login", `{"email":" Alice@Example.COM ","password":"alicepass123"}`, nil)
+	if rec.Code != 200 {
+		t.Fatalf("邮箱大小写不敏感登录应 200, got %d %s", rec.Code, rec.Body.String())
+	}
+	rec = authReq(t, handler, http.MethodPost, "/api/auth/login", `{"email":"alice@example.com","password":"wrongpass123"}`, nil)
+	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "邮箱或密码错误") {
+		t.Fatalf("错误密码应 401 邮箱或密码错误, got %d %s", rec.Code, rec.Body.String())
 	}
 }
 
 func TestSessionHashLogoutAndPasswordChangeRevokes(t *testing.T) {
 	app := testApp(t)
 	handler := securityHeaders(newMux(app))
-	_, cookie := registerViaHTTP(t, handler, "alice", "alicepass123")
+	_, cookie := registerViaHTTP(t, handler, "alice@example.com", "alicepass123")
 
 	var tokenHash, passwordHash string
 	if err := app.store.db.QueryRow(`SELECT token_hash FROM sessions`).Scan(&tokenHash); err != nil {
@@ -135,7 +152,7 @@ func TestSessionHashLogoutAndPasswordChangeRevokes(t *testing.T) {
 	if tokenHash == cookie.Value || tokenHash != hex.EncodeToString(sum[:]) {
 		t.Errorf("session 只应存 SHA256: %q", tokenHash)
 	}
-	if err := app.store.db.QueryRow(`SELECT password_hash FROM users WHERE username='alice'`).Scan(&passwordHash); err != nil {
+	if err := app.store.db.QueryRow(`SELECT password_hash FROM users WHERE username='alice@example.com'`).Scan(&passwordHash); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(passwordHash, "alicepass123") || !strings.HasPrefix(passwordHash, "pbkdf2-sha256$") {
@@ -148,11 +165,11 @@ func TestSessionHashLogoutAndPasswordChangeRevokes(t *testing.T) {
 		t.Error("退出后 session 应失效")
 	}
 	// 错误密码 401，正确密码登录
-	rec = authReq(t, handler, http.MethodPost, "/api/auth/login", `{"username":"alice","password":"wrongpass123"}`, nil)
+	rec = authReq(t, handler, http.MethodPost, "/api/auth/login", `{"email":"alice@example.com","password":"wrongpass123"}`, nil)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("错误密码应 401, got %d", rec.Code)
 	}
-	rec = authReq(t, handler, http.MethodPost, "/api/auth/login", `{"username":"alice","password":"alicepass123"}`, nil)
+	rec = authReq(t, handler, http.MethodPost, "/api/auth/login", `{"email":"alice@example.com","password":"alicepass123"}`, nil)
 	cookie = sessionCookieFrom(t, rec)
 	// 改密吊销全部 session（含当前），旧密码失效、新密码可登录
 	rec = authReq(t, handler, http.MethodPost, "/api/auth/password",
@@ -164,11 +181,11 @@ func TestSessionHashLogoutAndPasswordChangeRevokes(t *testing.T) {
 	if decodeMap(t, rec)["user"] != nil {
 		t.Error("改密后旧 session 应被吊销")
 	}
-	rec = authReq(t, handler, http.MethodPost, "/api/auth/login", `{"username":"alice","password":"alicepass123"}`, nil)
+	rec = authReq(t, handler, http.MethodPost, "/api/auth/login", `{"email":"alice@example.com","password":"alicepass123"}`, nil)
 	if rec.Code != http.StatusUnauthorized {
 		t.Error("改密后旧密码应失效")
 	}
-	rec = authReq(t, handler, http.MethodPost, "/api/auth/login", `{"username":"alice","password":"newalicepass456"}`, nil)
+	rec = authReq(t, handler, http.MethodPost, "/api/auth/login", `{"email":"alice@example.com","password":"newalicepass456"}`, nil)
 	if rec.Code != 200 {
 		t.Errorf("新密码应可登录: %d %s", rec.Code, rec.Body.String())
 	}
@@ -177,10 +194,10 @@ func TestSessionHashLogoutAndPasswordChangeRevokes(t *testing.T) {
 func TestAdminDisableImmediateAndSelfGuards(t *testing.T) {
 	app := testApp(t)
 	handler := securityHeaders(newMux(app))
-	_, adminCookie := registerViaHTTP(t, handler, "alice", "alicepass123")
-	_, bobCookie := registerViaHTTP(t, handler, "bob", "bobpass12345")
-	alice, _ := app.store.userByUsername("alice")
-	bob, _ := app.store.userByUsername("bob")
+	_, adminCookie := registerViaHTTP(t, handler, "alice@example.com", "alicepass123")
+	_, bobCookie := registerViaHTTP(t, handler, "bob@example.com", "bobpass12345")
+	alice, _ := app.store.userByEmail("alice@example.com")
+	bob, _ := app.store.userByEmail("bob@example.com")
 
 	// 不能禁用/降级自己
 	for _, body := range []string{`{"disabled":true}`, `{"role":"user"}`} {
@@ -203,13 +220,13 @@ func TestAdminDisableImmediateAndSelfGuards(t *testing.T) {
 	if decodeMap(t, rec)["user"] != nil {
 		t.Error("禁用后 session 应立即失效")
 	}
-	rec = authReq(t, handler, http.MethodPost, "/api/auth/login", `{"username":"bob","password":"bobpass12345"}`, nil)
+	rec = authReq(t, handler, http.MethodPost, "/api/auth/login", `{"email":"bob@example.com","password":"bobpass12345"}`, nil)
 	if rec.Code != http.StatusUnauthorized {
 		t.Error("禁用用户不应能登录")
 	}
 	// 启用并升管理员，再降回
 	authReq(t, handler, http.MethodPatch, fmt.Sprintf("/api/admin/users/%d", bob.ID), `{"disabled":false,"role":"admin"}`, adminCookie)
-	rec = authReq(t, handler, http.MethodPost, "/api/auth/login", `{"username":"bob","password":"bobpass12345"}`, nil)
+	rec = authReq(t, handler, http.MethodPost, "/api/auth/login", `{"email":"bob@example.com","password":"bobpass12345"}`, nil)
 	if rec.Code != 200 {
 		t.Fatalf("启用后应可登录: %d", rec.Code)
 	}
@@ -222,8 +239,8 @@ func TestAdminDisableImmediateAndSelfGuards(t *testing.T) {
 func TestUserIsolationPlaylistsFavoritesSettingsHistory(t *testing.T) {
 	app := testApp(t)
 	handler := securityHeaders(newMux(app))
-	_, aliceCookie := registerViaHTTP(t, handler, "alice", "alicepass123")
-	_, bobCookie := registerViaHTTP(t, handler, "bob", "bobpass12345")
+	_, aliceCookie := registerViaHTTP(t, handler, "alice@example.com", "alicepass123")
+	_, bobCookie := registerViaHTTP(t, handler, "bob@example.com", "bobpass12345")
 
 	rec := authReq(t, handler, http.MethodPost, "/api/playlists", `{"name":"alice歌单"}`, aliceCookie)
 	playlistID := int64(decodeMap(t, rec)["id"].(float64))
@@ -285,8 +302,8 @@ func TestUserIsolationPlaylistsFavoritesSettingsHistory(t *testing.T) {
 func TestGuestUserAdminBoundariesAndCSRF(t *testing.T) {
 	app := testApp(t)
 	handler := securityHeaders(newMux(app))
-	_, adminCookie := registerViaHTTP(t, handler, "alice", "alicepass123")
-	_, bobCookie := registerViaHTTP(t, handler, "bob", "bobpass12345")
+	_, adminCookie := registerViaHTTP(t, handler, "alice@example.com", "alicepass123")
+	_, bobCookie := registerViaHTTP(t, handler, "bob@example.com", "bobpass12345")
 
 	guest401 := []struct{ method, path, body string }{
 		{http.MethodGet, "/api/songs", ""},
@@ -353,7 +370,7 @@ func TestGuestUserAdminBoundariesAndCSRF(t *testing.T) {
 		t.Errorf("跨站写应 403, got %d", rec.Code)
 	}
 	rec = authReqOrigin(t, handler, http.MethodPost, "/api/auth/login",
-		`{"username":"bob","password":"bobpass12345"}`, nil, "")
+		`{"email":"bob@example.com","password":"bobpass12345"}`, nil, "")
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("无 Origin/Referer 写应 403, got %d", rec.Code)
 	}
@@ -367,11 +384,11 @@ func TestGuestUserAdminBoundariesAndCSRF(t *testing.T) {
 func TestLoginRateLimit(t *testing.T) {
 	app := testApp(t)
 	handler := securityHeaders(newMux(app))
-	registerViaHTTP(t, handler, "alice", "alicepass123")
+	registerViaHTTP(t, handler, "alice@example.com", "alicepass123")
 	var rec *httptest.ResponseRecorder
 	for i := 0; i < 11; i++ {
 		rec = authReq(t, handler, http.MethodPost, "/api/auth/login",
-			`{"username":"alice","password":"wrongpass123"}`, nil)
+			`{"email":"alice@example.com","password":"wrongpass123"}`, nil)
 	}
 	if rec.Code != http.StatusTooManyRequests {
 		t.Errorf("连续登录失败应限速 429, got %d", rec.Code)
@@ -408,8 +425,8 @@ func TestLegacyMigrationClaimedByFirstAdmin(t *testing.T) {
 	passwordIterations = 1000
 	app := &App{store: store, openlist: newOpenListClient()}
 	handler := securityHeaders(newMux(app))
-	registerViaHTTP(t, handler, "alice", "alicepass123")
-	alice, _ := store.userByUsername("alice")
+	registerViaHTTP(t, handler, "alice@example.com", "alicepass123")
+	alice, _ := store.userByEmail("alice@example.com")
 	var playlistOwner, favoriteOwner int64
 	if err := store.db.QueryRow(`SELECT user_id FROM playlists WHERE id=1`).Scan(&playlistOwner); err != nil {
 		t.Fatal(err)
@@ -420,8 +437,8 @@ func TestLegacyMigrationClaimedByFirstAdmin(t *testing.T) {
 	if playlistOwner != alice.ID || favoriteOwner != alice.ID {
 		t.Errorf("旧数据应归首个管理员: playlist=%d favorite=%d alice=%d", playlistOwner, favoriteOwner, alice.ID)
 	}
-	registerViaHTTP(t, handler, "bob", "bobpass12345")
-	bob, _ := store.userByUsername("bob")
+	registerViaHTTP(t, handler, "bob@example.com", "bobpass12345")
+	bob, _ := store.userByEmail("bob@example.com")
 	if pls, _ := store.listPlaylists(bob.ID); len(pls) != 0 {
 		t.Errorf("bob 不应看到旧歌单: %v", pls)
 	}
@@ -477,8 +494,8 @@ func TestCloudSongsFlatNoPathAndStream(t *testing.T) {
 		"openlist_password": "p", "openlist_root": "/music",
 	})
 	handler := securityHeaders(newMux(app))
-	_, adminCookie := registerViaHTTP(t, handler, "alice", "alicepass123")
-	_, bobCookie := registerViaHTTP(t, handler, "bob", "bobpass12345")
+	_, adminCookie := registerViaHTTP(t, handler, "alice@example.com", "alicepass123")
+	_, bobCookie := registerViaHTTP(t, handler, "bob@example.com", "bobpass12345")
 
 	rec := authReq(t, handler, http.MethodGet, "/api/cloud/songs", "", nil)
 	if rec.Code != http.StatusUnauthorized {
@@ -526,10 +543,10 @@ func TestCloudSongsFlatNoPathAndStream(t *testing.T) {
 func TestSubsonicRegisteredUserAndLegacyCompat(t *testing.T) {
 	app := testApp(t) // 旧配置 admin/secret
 	handler := securityHeaders(newMux(app))
-	registerViaHTTP(t, handler, "alice", "alicepass123")
-	registerViaHTTP(t, handler, "bob", "bobpass12345")
-	alice, _ := app.store.userByUsername("alice")
-	bob, _ := app.store.userByUsername("bob")
+	registerViaHTTP(t, handler, "alice@example.com", "alicepass123")
+	registerViaHTTP(t, handler, "bob@example.com", "bobpass12345")
+	alice, _ := app.store.userByEmail("alice@example.com")
+	bob, _ := app.store.userByEmail("bob@example.com")
 	if _, err := app.store.createPlaylist(alice.ID, "alice歌单"); err != nil {
 		t.Fatal(err)
 	}
@@ -543,13 +560,13 @@ func TestSubsonicRegisteredUserAndLegacyCompat(t *testing.T) {
 		return rec.Body.String()
 	}
 	// 注册用户 u+p 只看自己的歌单
-	body := getPlaylists("u=bob&p=bobpass12345")
+	body := getPlaylists("u=bob@example.com&p=bobpass12345")
 	if !strings.Contains(body, "bob歌单") || strings.Contains(body, "alice歌单") {
 		t.Errorf("bob Subsonic 歌单隔离异常: %s", body)
 	}
 	// 注册用户不支持 t/s（不存明文密码，无法算 md5(password+salt)）
 	sum := md5.Sum([]byte("bobpass12345" + "salt123"))
-	body = getPlaylists("u=bob&t=" + hex.EncodeToString(sum[:]) + "&s=salt123")
+	body = getPlaylists("u=BOB@EXAMPLE.COM&t=" + hex.EncodeToString(sum[:]) + "&s=salt123")
 	if !strings.Contains(body, `"status":"failed"`) {
 		t.Errorf("注册用户 t/s 应失败: %s", body)
 	}
@@ -567,7 +584,7 @@ func TestSubsonicRegisteredUserAndLegacyCompat(t *testing.T) {
 	if _, err := app.store.db.Exec(`UPDATE users SET disabled=1 WHERE id=?`, bob.ID); err != nil {
 		t.Fatal(err)
 	}
-	body = getPlaylists("u=bob&p=bobpass12345")
+	body = getPlaylists("u=bob@example.com&p=bobpass12345")
 	if !strings.Contains(body, `"status":"failed"`) {
 		t.Errorf("禁用用户 Subsonic 应失败: %s", body)
 	}

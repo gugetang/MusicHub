@@ -26,9 +26,9 @@ func testApp(t *testing.T) *App {
 // adminSessionCookie 注册首个管理员（已存在则复用）并返回 session cookie，供需登录的旧测试用
 func adminSessionCookie(t *testing.T, app *App) *http.Cookie {
 	t.Helper()
-	u, err := app.store.userByUsername("adminuser")
+	u, err := app.store.userByEmail("admin@example.com")
 	if err != nil {
-		u, err = app.store.registerUser("adminuser", "管理员", "adminpass123")
+		u, err = app.store.registerUser("admin@example.com", "管理员", "adminpass123")
 		if err != nil {
 			t.Fatal(err)
 		}

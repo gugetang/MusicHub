@@ -10,7 +10,7 @@
 
 ## 功能
 
-- **多用户**：注册/登录/退出、改昵称/改密码、个人设置与播放历史；歌单与收藏按用户隔离，旧单用户数据在首个管理员注册时自动归其所有。密码以 PBKDF2-HMAC-SHA256（60 万次迭代、随机盐）存储，session cookie 为 HttpOnly + SameSite=Lax、30 天过期，服务端只存 token 的 SHA256；禁用用户或改密立即吊销 session。写接口校验 Origin/Referer 同源，登录/注册与公开接口限速
+- **多用户**：邮箱注册/登录（邮箱大小写不敏感，昵称选填、默认取邮箱 @ 前部分）/退出、改昵称/改密码、个人设置与播放历史；歌单与收藏按用户隔离，旧单用户数据在首个管理员注册时自动归其所有。密码以 PBKDF2-HMAC-SHA256（60 万次迭代、随机盐）存储，session cookie 为 HttpOnly + SameSite=Lax、30 天过期，服务端只存 token 的 SHA256；禁用用户或改密立即吊销 session。写接口校验 Origin/Referer 同源，登录/注册与公开接口限速
 - **发现**：酷狗式发现页（推荐/排行/歌单/歌手/分类）+ 两级分类树（语种/风格/场景/情感/主题，可展开）+ 推荐歌单，点开歌单直接播放
 - **聚合搜索**：网易云、QQ音乐、酷狗、酷我、咪咕五平台元数据聚合去重；歌曲与 MV 分开搜索（`type=song|mv`，MV 带封面图）
 - **歌词 / MV**：在线歌曲可看歌词（网易云歌词接口）、播放 MV（有 MV 的歌曲）
@@ -21,7 +21,7 @@
 - **PWA**：可添加到主屏幕，像 App 一样打开（需 HTTPS，见下）
 - **本地音乐**：扫描音乐目录，支持 **mp3 / flac / m4a / ogg / wav / aac / opus**；其中**只有 MP3（ID3v2）和 FLAC 会解析标签与封面**，其余格式用文件名展示。列表/搜索/流式播放（Range）
 - **OpenList 云端**：管理员在后台设置 OpenList 地址账号、根目录（root）和音频扩展名（exts）；登录用户看到的是递归扫描后的**扁平歌曲列表**（不显示云端文件夹与路径，播放走不透明 ID 的 `/api/cloud/stream/{id}`），原始目录列表接口仅管理员可用
-- **Subsonic 接口**：`/rest/*.view`，供第三方 Subsonic 客户端连接。支持方法：`ping`、`getLicense`、`getMusicFolders`、`getIndexes`、`getArtists`、`getArtist`、`getAlbum`、`getAlbumList2`、`getSong`、`search3`、`stream`、`download`、`getCoverArt`、`getPlaylists`、`getPlaylist`。**只索引本地音乐**（不包含 OpenList 云端和在线搜索结果）。认证优先使用注册用户账号（`u`/`p` 明文或 `enc:hex`，按用户隔离歌单；因注册密码只存哈希，**注册用户不支持 `t`/`s`**），旧配置的 Subsonic 用户名密码仍兼容 `u`/`p` 与 `t`/`s`，并视为管理员数据
+- **Subsonic 接口**：`/rest/*.view`，供第三方 Subsonic 客户端连接。支持方法：`ping`、`getLicense`、`getMusicFolders`、`getIndexes`、`getArtists`、`getArtist`、`getAlbum`、`getAlbumList2`、`getSong`、`search3`、`stream`、`download`、`getCoverArt`、`getPlaylists`、`getPlaylist`。**只索引本地音乐**（不包含 OpenList 云端和在线搜索结果）。认证优先使用注册邮箱账号（`u` 填邮箱、`p` 填密码， 明文或 `enc:hex`，按用户隔离歌单；因注册密码只存哈希，**注册用户不支持 `t`/`s`**），旧配置的 Subsonic 用户名密码仍兼容 `u`/`p` 与 `t`/`s`，并视为管理员数据
 
 ### 在线播放解析（LX / 解析模板）
 
@@ -44,7 +44,7 @@ http://IP或域名:9528/
 1. **本地音乐**：把音乐文件放进 `music` 目录，管理员在后台点「扫描音乐库」（启动时也会自动扫描）
 2. **注册/登录**：首个注册用户为管理员；管理员在后台设置里填 OpenList 地址、账号、密码，可选填根目录（root，默认 `/`）和扩展名过滤（exts，默认 `mp3,flac,m4a,ogg,wav,aac,opus`），登录用户在曲库直接看到扁平云端歌曲列表播放，前台不显示文件夹与路径
 3. **聚合搜索 / 发现**：直接搜索或从发现页点歌；播放需先按上文配置 LX 音源或解析模板
-4. **Subsonic**：客户端用注册用户账号密码连接（服务器地址 `http://IP:9528`，只包含本地音乐；客户端需支持 `u`/`p` 认证），或继续用设置里的旧 Subsonic 用户名密码
+4. **Subsonic**：客户端用注册邮箱与密码连接（`u` 填邮箱）（服务器地址 `http://IP:9528`，只包含本地音乐；客户端需支持 `u`/`p` 认证），或继续用设置里的旧 Subsonic 用户名密码
 5. **后台播放**：播放后切到其他 App 或锁屏，音乐继续播放；锁屏/通知栏可控制上一首/下一首/暂停。注意 iOS Safari 需添加到主屏幕后后台播放更稳定，且不要手动杀掉浏览器
 6. **添加到主屏幕（PWA）**：**PWA/Service Worker 需要 HTTPS**（或 localhost），纯 http 的 IP 访问无法安装、离线缓存也不生效。配好 HTTPS 反代后：手机浏览器打开页面 → 分享/菜单 → 「添加到主屏幕」；桌面 Chrome 点地址栏右侧安装图标。添加后从桌面图标打开，全屏运行
 
