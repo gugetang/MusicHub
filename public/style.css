@@ -281,12 +281,6 @@ body.cover-anim.is-playing .player-cover img{animation:coverZoom 10s ease-in-out
 .hero-title{font-size:30px;font-weight:850}
 .hero-sub{opacity:.9;font-size:14px}
 .hero-dots{font-size:9px;letter-spacing:5px;opacity:.85}
-.quick-row{display:flex;justify-content:space-between;gap:8px;margin:22px 4px 6px}
-.quick-item{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:13px;font-weight:600;flex:1}
-.quick-ico{width:54px;height:54px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-size:21px;font-weight:800}
-.q1{background:linear-gradient(145deg,#2ec4b6,#0799a8)} .q2{background:linear-gradient(145deg,#f78fb3,#e75480)}
-.q3{background:linear-gradient(145deg,#ff9a5a,#f26d3d)} .q4{background:linear-gradient(145deg,#5fd068,#25a244)}
-.q5{background:linear-gradient(145deg,#9b7ff0,#6d4fd0)}
 .category-tree{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:8px 18px}
 .cat-group{border-bottom:1px solid var(--line)} .cat-group:last-child{border-bottom:none}
 .cat-head{width:100%;display:flex;justify-content:space-between;align-items:center;padding:16px 2px;font-size:16px;font-weight:700;text-align:left}
@@ -402,7 +396,6 @@ html[data-theme="dark"] input[type=range]{background:#3a454f}
   .avatar-btn.logged{width:40px;font-size:16px}
   .discover-tabs{gap:24px}
   .hero-banner{padding:24px 20px}.hero-title{font-size:24px}
-  .quick-ico{width:48px;height:48px;font-size:18px}
   .mv-grid{grid-template-columns:repeat(2,1fr);gap:14px}
   .mine-head{padding:24px 20px}.mine-avatar{width:68px;height:68px;font-size:28px}.mine-name{font-size:22px}
   .mine-stats{grid-template-columns:repeat(4,1fr);gap:8px}
@@ -475,13 +468,6 @@ html[data-theme="dark"] .hero-sub{color:#e8c9d1}
 .hero-dots{position:absolute;right:30px;bottom:20px;display:flex;gap:7px;z-index:2}
 .hero-dots i{width:7px;height:7px;border-radius:99px;background:rgba(255,255,255,.65)}
 .hero-dots i.on{width:22px;background:var(--accent)}
-.quick-row{margin:30px 10px 4px}
-.quick-item{gap:3px}
-.quick-ico{width:58px;height:58px;font-size:23px;margin-bottom:7px}
-.q1{background:#ffe3e9;color:#fa2d48}.q2{background:#ffecd9;color:#e8830c}.q3{background:#e0ecff;color:#0b6bcb}
-.q4{background:#f0e4ff;color:#7c3aed}.q5{background:#dcf5ec;color:#0a936e}.q6{background:#fff3cf;color:#b96a00}
-.quick-name{font-size:14.5px;font-weight:700}
-.quick-sub{font-size:12px;color:var(--muted);font-weight:500}
 .section-head{margin:34px 0 16px}
 .section-head h2{font-size:23px;font-weight:800;letter-spacing:-.01em}
 .section-actions{display:flex;gap:18px;align-items:center}
@@ -526,8 +512,6 @@ html[data-theme="dark"] #player-bar{background:rgba(24,24,29,.9)}
   .hero-copy{padding:24px 22px}
   .hero-kicker{font-size:24px}.hero-title{font-size:30px}
   .hero-art{font-size:70px}
-  .quick-row{flex-wrap:wrap;row-gap:18px;margin:24px 0 0}
-  .quick-item{flex:1 1 30%}
   .rec-row .album-card{flex-basis:196px}
   .song-rank{width:20px}
   .ranked-list .song-row{padding:9px 8px}
