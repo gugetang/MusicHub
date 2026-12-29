@@ -1443,6 +1443,80 @@ $('#mv-video').addEventListener('error', () => {
   toast('MV 播放出错');
   teardownMV(true);
 });
+/* MV 播完：自动回歌词并恢复打开前的音频状态 */
+$('#mv-video').addEventListener('ended', () => { if (mvOpen) closeMV(); });
+/* 全屏：优先整个舞台（保留按钮），iOS Safari 用 video 原生全屏 */
+$('#mv-fullscreen-btn').addEventListener('click', () => {
+  const stage = $('#mv-stage'), v = $('#mv-video');
+  if (document.fullscreenElement || document.webkitFullscreenElement) {
+    (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    return;
+  }
+  if (stage.requestFullscreen) stage.requestFullscreen().catch(() => { if (v.webkitEnterFullscreen) v.webkitEnterFullscreen(); });
+  else if (stage.webkitRequestFullscreen) stage.webkitRequestFullscreen();
+  else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();
+  else toast('当前浏览器不支持全屏');
+});
+/* 倍速：0.5/0.75/1/1.25/1.5/2 循环切换 */
+const MV_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+let mvSpeedIdx = 2;
+$('#mv-speed-btn').addEventListener('click', () => {
+  mvSpeedIdx = (mvSpeedIdx + 1) % MV_SPEEDS.length;
+  $('#mv-video').playbackRate = MV_SPEEDS[mvSpeedIdx];
+  $('#mv-speed-btn').textContent = MV_SPEEDS[mvSpeedIdx] + 'x';
+});
+/* 循环播放开关 */
+$('#mv-loop-btn').addEventListener('click', () => {
+  const v = $('#mv-video');
+  v.loop = !v.loop;
+  $('#mv-loop-btn').classList.toggle('on', v.loop);
+  $('#mv-loop-btn').setAttribute('aria-pressed', String(v.loop));
+});
+/* 截图：canvas 截当前帧下载 PNG；跨域污染时明确提示 */
+$('#mv-shot-btn').addEventListener('click', () => {
+  const v = $('#mv-video');
+  if (!v.videoWidth) { toast('MV 画面未就绪'); return; }
+  try {
+    const c = document.createElement('canvas');
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext('2d').drawImage(v, 0, 0);
+    c.toBlob(b => {
+      if (!b) { toast('截图失败'); return; }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(b);
+      a.download = 'mv-' + Date.now() + '.png';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast('截图已保存');
+    }, 'image/png');
+  } catch (e) {
+    toast('截图失败：视频源跨域限制');
+  }
+});
+/* 画中画：支持才显示按钮 */
+if (document.pictureInPictureEnabled && !$('#mv-video').disablePictureInPicture) {
+  $('#mv-pip-btn').hidden = false;
+  $('#mv-pip-btn').addEventListener('click', async () => {
+    const v = $('#mv-video');
+    try {
+      if (document.pictureInPictureElement) await document.exitPictureInPicture();
+      else await v.requestPictureInPicture();
+    } catch (e) { toast('画中画不可用'); }
+  });
+}
+/* 投屏：Remote Playback API 可用才显示 */
+if ('remote' in HTMLMediaElement.prototype) {
+  const v = $('#mv-video');
+  const castBtn = $('#mv-cast-btn');
+  if (v.remote && typeof v.remote.watchAvailability === 'function') {
+    v.remote.watchAvailability(avail => { castBtn.hidden = !avail; }).catch(() => { castBtn.hidden = true; });
+  } else if (v.remote) {
+    castBtn.hidden = false;
+  }
+  castBtn.addEventListener('click', () => {
+    v.remote.prompt().catch(() => toast('投屏不可用或已取消'));
+  });
+}
 
 /* ---------- 歌词（LRC 同步滚动） ---------- */
 let lyricLines = [];
