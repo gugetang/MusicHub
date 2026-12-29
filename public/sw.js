@@ -1,6 +1,6 @@
 'use strict';
 /* MusicHub Service Worker：仅缓存应用外壳，API 与音频流一律走网络、不缓存。 */
-const CACHE = 'musichub-shell-v1';
+const CACHE = 'musichub-shell-v2';
 const SHELL = ['./', 'index.html', 'app.js', 'style.css', 'manifest.webmanifest', 'icon.svg'];
 
 self.addEventListener('install', event => {
@@ -41,17 +41,14 @@ self.addEventListener('fetch', event => {
     );
     return;
   }
-  // 静态外壳：缓存优先，后台更新
+  // 静态外壳：网络优先，离线回退缓存（避免旧版卡住）
   event.respondWith(
-    caches.match(req).then(cached => {
-      const network = fetch(req).then(res => {
-        if (res && res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE).then(cache => cache.put(req, copy));
-        }
-        return res;
-      }).catch(() => cached);
-      return cached || network;
-    })
+    fetch(req).then(res => {
+      if (res && res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then(cache => cache.put(req, copy));
+      }
+      return res;
+    }).catch(() => caches.match(req))
   );
 });
