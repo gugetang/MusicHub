@@ -1094,6 +1094,11 @@ $('#modal-create-form').addEventListener('submit', async e => {
 });
 
 /* ---------- 设置 ---------- */
+function parseExts(s) {
+  if (!s) return null;
+  const list = String(s).split(/[,，\s]+/).map(x => x.trim().replace(/^\./, '').toLowerCase()).filter(Boolean);
+  return list.length ? list : null;
+}
 async function loadSettings(force) {
   const f = $('#settings-form');
   const snapshot = {};
