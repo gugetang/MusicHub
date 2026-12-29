@@ -7,6 +7,9 @@ const icoDownload = svgIco('<path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M4.5 19.
 const icoUpload = svgIco('<path d="M7 18.5a4.5 4.5 0 1 1 .6-8.96A6 6 0 0 1 19.3 11 3.8 3.8 0 0 1 18.5 18.5H7z"/><path d="M12 12v7m0-7L9.5 14.5M12 12l2.5 2.5"/>');
 const icoPlus = svgIco('<path d="M12 5v14M5 12h14"/>');
 const icoShare = svgIco('<circle cx="6" cy="12" r="2.5"/><circle cx="17" cy="5.5" r="2.5"/><circle cx="17" cy="18.5" r="2.5"/><path d="M8.2 10.8l6.6-4M8.2 13.2l6.6 4"/>');
+const icoMore = svgIco('<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>');
+const icoMV = svgIco('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10.5 9.5l5 2.5-5 2.5z" fill="currentColor" stroke="none"/>');
+const icoRemove = svgIco('<path d="M6 6l12 12M18 6L6 18"/>');
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const audio = $('#audio'); // 全局唯一，常驻
@@ -164,7 +167,52 @@ function isCurrent(song) {
   return !!cur && !!song && songKey(cur) === songKey(song);
 }
 
-/* ---------- 歌曲行渲染 ---------- */
+/* ---------- 歌曲行渲染：行内只留收藏 + ··· 菜单 ---------- */
+let songMenuEl = null, songMenuBtn = null, songMenuOpenedAt = 0;
+function closeSongMenu() {
+  if (songMenuEl) { songMenuEl.remove(); songMenuEl = null; }
+  if (songMenuBtn) { songMenuBtn.setAttribute('aria-expanded', 'false'); songMenuBtn = null; }
+}
+function openSongMenu(song, opts, btn) {
+  if (songMenuBtn === btn) { closeSongMenu(); return; }
+  closeSongMenu();
+  const items = [];
+  if (song.mvid) items.push({ icon: icoMV, label: '播放 MV', run: () => playMV(song) });
+  items.push({ icon: icoDownload, label: '下载', run: () => downloadSong(song, null) });
+  items.push({ icon: icoUpload, label: '上传云盘', run: () => uploadSong(song, null) });
+  items.push({ icon: icoPlus, label: '加入歌单', run: () => openAddModal(song) });
+  items.push({ icon: icoShare, label: '分享', run: () => openShareModal({ kind: 'song', song }) });
+  if (opts.removable) items.push({ icon: icoRemove, label: '从歌单移除', danger: true, run: () => { if (opts.onRemove) opts.onRemove(btn); } });
+  const menu = document.createElement('div');
+  menu.className = 'song-menu';
+  menu.setAttribute('role', 'menu');
+  items.forEach(it => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'song-menu-item' + (it.danger ? ' danger' : '');
+    b.setAttribute('role', 'menuitem');
+    b.innerHTML = it.icon + '<span>' + esc(it.label) + '</span>';
+    b.addEventListener('click', e => { e.stopPropagation(); closeSongMenu(); it.run(); });
+    menu.appendChild(b);
+  });
+  document.body.appendChild(menu);
+  songMenuEl = menu; songMenuBtn = btn; songMenuOpenedAt = Date.now();
+  btn.setAttribute('aria-expanded', 'true');
+  const r = btn.getBoundingClientRect();
+  const mw = menu.offsetWidth, mh = menu.offsetHeight;
+  let x = Math.min(r.right - mw, window.innerWidth - mw - 8);
+  x = Math.max(8, x);
+  let y = r.bottom + 6;
+  if (y + mh > window.innerHeight - 8) y = Math.max(8, r.top - mh - 6);
+  menu.style.left = x + 'px';
+  menu.style.top = y + 'px';
+}
+document.addEventListener('click', e => {
+  if (songMenuEl && !songMenuEl.contains(e.target) && e.target !== songMenuBtn && !(songMenuBtn && songMenuBtn.contains(e.target))) closeSongMenu();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && songMenuEl) { e.stopPropagation(); closeSongMenu(); } }, true);
+window.addEventListener('resize', closeSongMenu);
+document.addEventListener('scroll', e => { if (songMenuEl && Date.now() - songMenuOpenedAt > 350 && !(songMenuEl.contains(e.target))) closeSongMenu(); }, true);
 function songRow(song, opts) {
   opts = opts || {};
   const row = document.createElement('div');
@@ -177,26 +225,14 @@ function songRow(song, opts) {
     + (opts.rank != null ? '<span class="song-album">' + esc(song.album || '') + '</span>' : '')
     + '<span class="song-dur">' + (song.duration ? fmt(song.duration) : '') + '</span>'
     + '<span class="row-actions">'
-    + (song.mvid ? '<button class="mini-btn mv-btn" title="MV" aria-label="MV">▶</button>' : '')
     + '<button class="mini-btn fav-btn" title="收藏" aria-label="收藏">' + icoHeart + '</button>'
-    + '<button class="mini-btn dl-btn" title="下载" aria-label="下载">' + icoDownload + '</button>'
-    + '<button class="mini-btn up-btn" title="上传到云盘" aria-label="上传到云盘">' + icoUpload + '</button>'
-    + '<button class="mini-btn add-btn" title="加入歌单" aria-label="加入歌单">' + icoPlus + '</button>'
-    + '<button class="mini-btn share-btn" title="分享" aria-label="分享">' + icoShare + '</button>'
-    + (opts.removable ? '<button class="mini-btn danger remove-btn" title="从歌单移除" aria-label="从歌单移除">✕</button>' : '')
+    + '<button class="mini-btn more-btn" title="更多" aria-label="更多操作" aria-haspopup="menu" aria-expanded="false">' + icoMore + '</button>'
     + '</span>';
   row.addEventListener('click', () => { if (opts.onPlay) opts.onPlay(); });
-  $('.add-btn', row).addEventListener('click', e => { e.stopPropagation(); openAddModal(song); });
-  const mvBtn = $('.mv-btn', row);
-  if (mvBtn) mvBtn.addEventListener('click', e => { e.stopPropagation(); playMV(song); });
   const favBtn = $('.fav-btn', row);
   if (isFav(song)) favBtn.classList.add('fav-on');
   favBtn.addEventListener('click', e => { e.stopPropagation(); toggleFav(song, favBtn); });
-  $('.dl-btn', row).addEventListener('click', e => { e.stopPropagation(); downloadSong(song, e.currentTarget); });
-  $('.up-btn', row).addEventListener('click', e => { e.stopPropagation(); uploadSong(song, e.currentTarget); });
-  $('.share-btn', row).addEventListener('click', e => { e.stopPropagation(); openShareModal({ kind: 'song', song }); });
-  const rm = $('.remove-btn', row);
-  if (rm) rm.addEventListener('click', e => { e.stopPropagation(); if (opts.onRemove) opts.onRemove(rm); });
+  $('.more-btn', row).addEventListener('click', e => { e.stopPropagation(); openSongMenu(song, opts, e.currentTarget); });
   return row;
 }
 function renderSongs(el, songs, opts) {
@@ -1207,15 +1243,20 @@ async function downloadSong(song, btn) {
     if (btn && btn.isConnected) btn.disabled = false;
   }
 }
-async function uploadSong(song, btn) {
-  if (!isAdmin()) { toast('仅管理员可上传到云盘'); return; }
-  if (!isOnline(song)) { toast(song.source === 'openlist' ? '云端歌曲无需上传' : '本地歌曲无需上传'); return; }
-  if (btn && btn.disabled) return;
+const cloudUploading = new Set();
+async function uploadSong(song, btn, opts) {
+  opts = opts || {};
+  if (!isOnline(song)) { if (!opts.auto) toast(song.source === 'openlist' ? '云端歌曲无需上传' : '本地歌曲无需上传'); return false; }
+  if (!isAdmin()) { if (!opts.auto) toast('仅管理员可上传到云盘'); return false; }
+  const key = songKey(song);
+  if (cloudUploading.has(key)) return false;
+  if (btn && btn.disabled) return false;
+  cloudUploading.add(key);
   if (btn) btn.disabled = true;
-  toast('正在上传到云盘…');
+  toast(opts.auto ? '收藏已保存，正在上传云端…' : '正在上传到云盘…');
   try {
     const stream = safeUrl(song.stream);
-    const d = await api('/api/upload-cloud', {
+    await api('/api/upload-cloud', {
       method: 'POST', timeout: 180000,
       body: JSON.stringify({
         source: song.source, id: String(song.ref_id || song.id || ''),
@@ -1224,8 +1265,9 @@ async function uploadSong(song, btn) {
       }),
     });
     toast('已上传到云盘'); state.loaded.library = false;
-  } catch (e) { toast('上传失败：' + errText(e)); }
-  finally { if (btn && btn.isConnected) btn.disabled = false; }
+    return true;
+  } catch (e) { toast((opts.auto ? '自动上传云端失败（收藏已保存）：' : '上传失败：') + errText(e)); return false; }
+  finally { cloudUploading.delete(key); if (btn && btn.isConnected) btn.disabled = false; }
 }
 
 /* ---------- 收藏 ---------- */
@@ -1272,6 +1314,7 @@ async function toggleFav(song, btn) {
     if (d.favorite) {
       favKeys.add(key); toast('已收藏'); adjustFavCount(1);
       cacheFavoriteOffline(song); // 后台自动离线缓存，不阻塞收藏；失败只提示不影响收藏状态
+      uploadSong(song, null, { auto: true }); // 收藏自动上传云端（在线歌；云端/本地跳过；取消收藏不删云端）
     } else {
       favKeys.delete(key); toast('已取消收藏'); adjustFavCount(-1);
       await removeOfflineCache(song); // 取消收藏同步删离线缓存（缓存下载中则标记取消，不落盘）
