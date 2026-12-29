@@ -392,7 +392,19 @@ func (r *lxRunner) lxRequest(loop *eventloop.EventLoop, vm *goja.Runtime) func(g
 	}
 }
 
-func (r *lxRunner) callMusicURL(lxSrc, id, name, singer string) (string, error) {
+// lxQualityType 把用户音质档映射为 LX 协议 type；未知值按高品 320k（旧行为）
+func lxQualityType(quality string) string {
+	switch strings.ToLower(strings.TrimSpace(quality)) {
+	case "standard", "128k", "low":
+		return "128k"
+	case "lossless", "flac", "hires":
+		return "flac"
+	default:
+		return "320k"
+	}
+}
+
+func (r *lxRunner) callMusicURL(lxSrc, id, name, singer, quality string) (string, error) {
 	handler := r.getHandler()
 	if handler == nil || r.loop == nil {
 		return "", fmt.Errorf("音源脚本未加载")
@@ -422,12 +434,16 @@ func (r *lxRunner) callMusicURL(lxSrc, id, name, singer string) (string, error) 
 		_ = musicInfo.Set("albumName", "")
 		_ = musicInfo.Set("interval", "")
 		_ = musicInfo.Set("img", "")
+		lxType := lxQualityType(quality)
 		types := vm.NewArray()
+		typeObj := vm.NewObject()
+		_ = typeObj.Set("type", lxType)
+		_ = types.Set("0", typeObj)
 		_ = musicInfo.Set("types", types)
 		_ = musicInfo.Set("_types", vm.NewObject())
 		info := vm.NewObject()
 		_ = info.Set("musicInfo", musicInfo)
-		_ = info.Set("type", "320k")
+		_ = info.Set("type", lxType)
 		arg := vm.NewObject()
 		_ = arg.Set("source", lxSrc)
 		_ = arg.Set("action", "musicUrl")
@@ -488,20 +504,28 @@ func lxSourceName(source string) string {
 
 // resolveLX 用 LX 音源脚本 URL 解析播放链接（name/singer 参数传递，无全局竞态）
 func resolveLX(scriptURL, source, id, name, singer string) (string, error) {
+	return resolveLXQuality(scriptURL, source, id, name, singer, "")
+}
+
+func resolveLXQuality(scriptURL, source, id, name, singer, quality string) (string, error) {
 	lx.mu.Lock()
 	defer lx.mu.Unlock()
 	if err := lx.load(scriptURL); err != nil {
 		return "", err
 	}
-	return lx.callMusicURL(lxSourceName(source), id, name, singer)
+	return lx.callMusicURL(lxSourceName(source), id, name, singer, quality)
 }
 
 // resolveLXScript 用已保存的音源脚本内容解析
 func resolveLXScript(script, source, id, name, singer string) (string, error) {
+	return resolveLXScriptQuality(script, source, id, name, singer, "")
+}
+
+func resolveLXScriptQuality(script, source, id, name, singer, quality string) (string, error) {
 	lx.mu.Lock()
 	defer lx.mu.Unlock()
 	if err := lx.loadScript(script); err != nil {
 		return "", err
 	}
-	return lx.callMusicURL(lxSourceName(source), id, name, singer)
+	return lx.callMusicURL(lxSourceName(source), id, name, singer, quality)
 }

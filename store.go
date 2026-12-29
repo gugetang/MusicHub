@@ -94,6 +94,18 @@ func openStore(dataDir string) (*Store, error) {
 			played_at INTEGER NOT NULL,
 			UNIQUE(user_id, identity))`,
 		`CREATE INDEX IF NOT EXISTS idx_history_user_played ON history(user_id, played_at DESC)`,
+		`CREATE TABLE IF NOT EXISTS shares(
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			token_hash TEXT NOT NULL UNIQUE,
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			kind TEXT NOT NULL CHECK(kind IN ('playlist','song')),
+			playlist_id INTEGER DEFAULT 0,
+			song_json TEXT DEFAULT '',
+			title TEXT DEFAULT '',
+			expires_at INTEGER NOT NULL DEFAULT 0,
+			revoked INTEGER NOT NULL DEFAULT 0,
+			created_at INTEGER NOT NULL DEFAULT 0)`,
+		`CREATE INDEX IF NOT EXISTS idx_shares_user ON shares(user_id)`,
 		`CREATE TABLE IF NOT EXISTS cloud_songs(
 			id TEXT PRIMARY KEY,
 			path TEXT NOT NULL UNIQUE,

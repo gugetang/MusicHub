@@ -1,7 +1,7 @@
 'use strict';
 /* MusicHub Service Worker：仅缓存应用外壳，API 与音频流一律走网络、不缓存。
    以 registration.scope 为基准判断，部署在子路径（如 /music/）时同样正确。 */
-const CACHE = 'musichub-shell-v4';
+const CACHE = 'musichub-shell-v6';
 const SHELL = ['', 'index.html', 'app.js', 'style.css', 'manifest.webmanifest', 'icon.svg'];
 const SHELL_SET = new Set(SHELL);
 
@@ -35,7 +35,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== 'musichub-audio').map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

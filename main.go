@@ -278,7 +278,7 @@ func newMux(app *App) http.Handler {
 		id := r.URL.Query().Get("id")
 		name := r.URL.Query().Get("name")
 		singer := r.URL.Query().Get("singer")
-		u, err := resolveSongURL(store, source, id, name, singer)
+		u, err := resolveSongURLQuality(store, source, id, name, singer, r.URL.Query().Get("quality"))
 		if err != nil {
 			writeJSON(w, 400, map[string]string{"error": err.Error()})
 			return
@@ -296,6 +296,8 @@ func newMux(app *App) http.Handler {
 	registerLyricsHandlers(mux, app)
 	registerDiscoverHandlers(mux, app)
 	registerProxyHandlers(mux, app)
+	registerImportHandlers(mux, app)
+	registerShareHandlers(mux, app)
 
 	mux.HandleFunc("/api/openlist/list", app.requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		app.syncOpenListConfig()
@@ -459,6 +461,14 @@ func newMux(app *App) http.Handler {
 		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/rest/") {
 			writeJSON(w, 404, map[string]string{"error": "not found"})
 			return
+		}
+		// 分享链接 /share/<token> 重定向到 /?share=<token>（相对资源路径才正确）
+		if strings.HasPrefix(r.URL.Path, "/share/") {
+			token := strings.Trim(strings.TrimPrefix(r.URL.Path, "/share/"), "/")
+			if token != "" && !strings.Contains(token, "/") {
+				http.Redirect(w, r, "/?share="+url.QueryEscape(token), http.StatusFound)
+				return
+			}
 		}
 		// SPA 回退
 		p := strings.TrimPrefix(r.URL.Path, "/")

@@ -13,16 +13,60 @@ import (
 
 const maxDownloadBytes = 200 << 20
 
+// normalizeQuality 归一化音质档：standard/high/lossless，未知按 high（旧默认 320k）
+func normalizeQuality(quality string) string {
+	switch strings.ToLower(strings.TrimSpace(quality)) {
+	case "standard", "128k", "low":
+		return "standard"
+	case "lossless", "flac", "hires":
+		return "lossless"
+	default:
+		return "high"
+	}
+}
+
+// qualityChain 从所选音质逐级降档：源不支持无损/高品时自动退到能播的档位
+func qualityChain(quality string) []string {
+	switch normalizeQuality(quality) {
+	case "lossless":
+		return []string{"lossless", "high", "standard"}
+	case "standard":
+		return []string{"standard"}
+	default:
+		return []string{"high", "standard"}
+	}
+}
+
 // resolveSongURL 按设置解析在线歌曲直链（与 /api/resolve 同逻辑）
 func resolveSongURL(store *Store, source, id, name, singer string) (string, error) {
+	return resolveSongURLQuality(store, source, id, name, singer, "")
+}
+
+func resolveSongURLQuality(store *Store, source, id, name, singer, quality string) (string, error) {
 	if script := store.getSetting("lx_source_script", ""); script != "" {
-		return resolveLXScript(script, source, id, name, singer)
+		var lastErr error
+		for _, q := range qualityChain(quality) {
+			u, err := resolveLXScriptQuality(script, source, id, name, singer, q)
+			if err == nil {
+				return u, nil
+			}
+			lastErr = err
+		}
+		return "", lastErr
 	}
 	if scriptURL := store.getSetting("lx_source_url", envOr("LX_SOURCE_URL", "")); scriptURL != "" {
-		return resolveLX(scriptURL, source, id, name, singer)
+		var lastErr error
+		for _, q := range qualityChain(quality) {
+			u, err := resolveLXQuality(scriptURL, source, id, name, singer, q)
+			if err == nil {
+				return u, nil
+			}
+			lastErr = err
+		}
+		return "", lastErr
 	}
 	tpl := store.getSetting("resolve_url_template", envOr("RESOLVE_URL_TEMPLATE", ""))
-	return resolvePlayURL(tpl, source, id)
+	return resolvePlayURLQuality(tpl, source, id, normalizeQuality(quality))
 }
 
 func safeFileName(name string) string {
@@ -53,9 +97,13 @@ func extFromURLOrType(u, contentType string) string {
 
 // fetchSong 拉取歌曲字节（下载/上传共用）
 func fetchSong(store *Store, source, id, name, singer, stream string) (data []byte, fileName string, err error) {
+	return fetchSongQuality(store, source, id, name, singer, stream, "")
+}
+
+func fetchSongQuality(store *Store, source, id, name, singer, stream, quality string) (data []byte, fileName string, err error) {
 	u := stream
 	if u == "" {
-		u, err = resolveSongURL(store, source, id, name, singer)
+		u, err = resolveSongURLQuality(store, source, id, name, singer, quality)
 		if err != nil {
 			return nil, "", err
 		}
@@ -101,7 +149,7 @@ func registerDownloadHandlers(mux *http.ServeMux, app *App, store *Store) {
 	// 下载到本地（浏览器保存）
 	mux.HandleFunc("/api/download", app.requireUser(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		data, fileName, err := fetchSong(store, q.Get("source"), q.Get("id"), q.Get("name"), q.Get("singer"), q.Get("stream"))
+		data, fileName, err := fetchSongQuality(store, q.Get("source"), q.Get("id"), q.Get("name"), q.Get("singer"), q.Get("stream"), q.Get("quality"))
 		if err != nil {
 			writeJSON(w, 502, map[string]string{"error": err.Error()})
 			return
@@ -119,17 +167,18 @@ func registerDownloadHandlers(mux *http.ServeMux, app *App, store *Store) {
 			return
 		}
 		var body struct {
-			Source string `json:"source"`
-			ID     string `json:"id"`
-			Name   string `json:"name"`
-			Singer string `json:"singer"`
-			Stream string `json:"stream"`
+			Source  string `json:"source"`
+			ID      string `json:"id"`
+			Name    string `json:"name"`
+			Singer  string `json:"singer"`
+			Stream  string `json:"stream"`
+			Quality string `json:"quality"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			writeJSON(w, 400, map[string]string{"error": err.Error()})
 			return
 		}
-		data, fileName, err := fetchSong(store, body.Source, body.ID, body.Name, body.Singer, body.Stream)
+		data, fileName, err := fetchSongQuality(store, body.Source, body.ID, body.Name, body.Singer, body.Stream, body.Quality)
 		if err != nil {
 			writeJSON(w, 502, map[string]string{"error": err.Error()})
 			return

@@ -359,11 +359,16 @@ func stripHTML(s string) string {
 // resolvePlayURL 用用户配置的解析接口模板解析播放链接
 // 模板含 {source} {id} 占位；接口应返回 JSON {url:"..."} 或纯文本 URL
 func resolvePlayURL(template, source, id string) (string, error) {
+	return resolvePlayURLQuality(template, source, id, "")
+}
+
+func resolvePlayURLQuality(template, source, id, quality string) (string, error) {
 	if template == "" {
 		return "", fmt.Errorf("未配置解析源，请在设置里填写解析接口 URL 模板")
 	}
 	u := strings.ReplaceAll(template, "{source}", url.PathEscape(source))
 	u = strings.ReplaceAll(u, "{id}", url.PathEscape(id))
+	u = strings.ReplaceAll(u, "{quality}", url.PathEscape(normalizeQuality(quality)))
 	// 模板是用户配置的任意 URL：走安全 client，模板本身与返回的播放 URL 都校验
 	if _, err := validateOutboundURL(u); err != nil {
 		return "", fmt.Errorf("解析接口 URL 无效: %v", err)
