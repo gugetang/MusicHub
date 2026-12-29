@@ -11,7 +11,7 @@ const state = {
   view: 'discover',
   queue: [], index: -1, mode: 'sequential', // sequential | shuffle | repeat
   openlistPath: '/', playlistId: null, pendingAdd: null,
-  loaded: { discover: false, local: false, openlist: false, playlists: false, settings: false },
+  loaded: { discover: false, local: false, openlist: false, playlists: false, settings: false, favorites: false },
 };
 const MODE_LABEL = { sequential: '顺序', shuffle: '随机', repeat: '单曲循环' };
 const MODE_ICON = { sequential: '⇄', shuffle: '🔀', repeat: '🔂' };
@@ -70,6 +70,7 @@ function norm(raw, fallbackSource) {
     duration: raw.duration || 0,
     source: raw.source || fallbackSource || 'local',
     cover: raw.cover || '',
+    mvid: raw.mvid || '',
     stream: raw.stream || '',
   };
 }
@@ -91,6 +92,8 @@ function songRow(song, opts) {
     + badge(song.source)
     + '<span class="song-dur">' + (song.duration ? fmt(song.duration) : '') + '</span>'
     + '<span class="row-actions">'
+    + (song.mvid ? '<button class="mini-btn mv-btn" title="MV" aria-label="MV">MV</button>' : '')
+    + '<button class="mini-btn fav-btn" title="收藏" aria-label="收藏">♡</button>'
     + '<button class="mini-btn dl-btn" title="下载" aria-label="下载">⬇</button>'
     + '<button class="mini-btn up-btn" title="上传到云盘" aria-label="上传到云盘">☁</button>'
     + '<button class="mini-btn add-btn" title="加入歌单" aria-label="加入歌单">＋</button>'
@@ -98,6 +101,11 @@ function songRow(song, opts) {
     + '</span>';
   row.addEventListener('click', () => { if (opts.onPlay) opts.onPlay(); });
   $('.add-btn', row).addEventListener('click', e => { e.stopPropagation(); openAddModal(song); });
+  const mvBtn = $('.mv-btn', row);
+  if (mvBtn) mvBtn.addEventListener('click', e => { e.stopPropagation(); playMV(song); });
+  const favBtn = $('.fav-btn', row);
+  if (isFav(song)) { favBtn.textContent = '♥'; favBtn.classList.add('fav-on'); }
+  favBtn.addEventListener('click', e => { e.stopPropagation(); toggleFav(song, favBtn); });
   $('.dl-btn', row).addEventListener('click', e => { e.stopPropagation(); downloadSong(song); });
   $('.up-btn', row).addEventListener('click', e => { e.stopPropagation(); uploadSong(song); });
   const rm = $('.remove-btn', row);
@@ -145,7 +153,7 @@ async function playCurrent(autoplay) {
   if (autoplay !== false) {
     try { await audio.play(); } catch (e) { /* 浏览器策略拦截时静默 */ }
   }
-  updatePlayerUI(); updateMediaSession(); persist();
+  updatePlayerUI(); updateMediaSession(); persist(); loadLyrics(song);
 }
 function playFromList(list, i) {
   state.queue = list.slice(); state.index = i;
@@ -363,6 +371,7 @@ function switchView(view) {
   if (view === 'local' && !state.loaded.local) loadLocal('');
   if (view === 'openlist' && !state.loaded.openlist) loadOpenList(state.openlistPath);
   if (view === 'playlists' && !state.loaded.playlists) loadPlaylists();
+  if (view === 'favorites') loadFavorites();
   if (view === 'settings' && !state.loaded.settings) loadSettings();
   if (view === 'now') renderQueue();
 }
@@ -720,3 +729,123 @@ async function uploadSong(song) {
     toast('已上传：' + d.path);
   } catch (e) { toast('上传失败：' + e.message); }
 }
+
+/* ---------- 收藏 ---------- */
+const favKeys = new Set();
+function favKey(song) { return song.source + '|' + (song.ref_id || song.id || '') + '|' + song.title; }
+function isFav(song) { return favKeys.has(favKey(song)); }
+async function refreshFavKeys() {
+  try {
+    const d = await api('/api/favorites');
+    favKeys.clear();
+    (d.items || []).forEach(it => favKeys.add(favKey(norm(it))));
+  } catch (e) { /* 忽略 */ }
+}
+async function toggleFav(song, btn) {
+  try {
+    const d = await api('/api/favorites', { method: 'POST', body: JSON.stringify({
+      title: song.title, artist: song.artist, album: song.album || '',
+      source: song.source, cover: song.cover || '',
+      stream: song.stream && !ONLINE.includes(song.source) ? song.stream : '',
+      ref_id: String(song.ref_id || song.id || ''),
+    })});
+    if (d.favorite) { favKeys.add(favKey(song)); btn.textContent = '♥'; btn.classList.add('fav-on'); toast('已收藏'); }
+    else { favKeys.delete(favKey(song)); btn.textContent = '♡'; btn.classList.remove('fav-on'); toast('已取消收藏'); }
+    state.loaded.favorites = false;
+  } catch (e) { toast(e.message); }
+}
+async function loadFavorites() {
+  try {
+    const d = await api('/api/favorites');
+    state.loaded.favorites = true;
+    favKeys.clear();
+    const songs = (d.items || []).map(it => norm(it));
+    songs.forEach(s => favKeys.add(favKey(s)));
+    renderSongs($('#favorites-list'), songs, { empty: '还没有收藏，点歌曲行的 ♡ 收藏' });
+  } catch (e) { toast(e.message); }
+}
+refreshFavKeys();
+
+/* ---------- MV ---------- */
+async function playMV(song) {
+  toast('正在加载 MV…');
+  try {
+    const d = await api('/api/mv?source=' + encodeURIComponent(song.source) + '&mvid=' + encodeURIComponent(song.mvid));
+    let mask = document.querySelector('#mv-mask');
+    if (!mask) {
+      mask = document.createElement('div');
+      mask.id = 'mv-mask';
+      mask.innerHTML = '<div class="mv-box"><div class="mv-head"><span id="mv-title"></span><button class="icon-btn" id="mv-close" aria-label="关闭">✕</button></div><video id="mv-video" controls autoplay playsinline></video></div>';
+      document.body.appendChild(mask);
+      mask.addEventListener('click', e => { if (e.target === mask) closeMV(); });
+      mask.querySelector('#mv-close').addEventListener('click', closeMV);
+    }
+    mask.querySelector('#mv-title').textContent = song.title + ' - ' + song.artist;
+    const v = mask.querySelector('#mv-video');
+    v.src = d.url;
+    mask.hidden = false;
+    audio.pause();
+    v.play().catch(() => {});
+  } catch (e) { toast('MV 加载失败：' + e.message); }
+}
+function closeMV() {
+  const mask = document.querySelector('#mv-mask');
+  if (!mask) return;
+  const v = mask.querySelector('#mv-video');
+  v.pause(); v.removeAttribute('src'); v.load();
+  mask.hidden = true;
+}
+
+/* ---------- 歌词（LRC 同步滚动） ---------- */
+let lyricLines = [];
+let lyricSongKey = '';
+async function loadLyrics(song) {
+  const key = song.source + '|' + (song.ref_id || song.id) + '|' + song.title;
+  if (key === lyricSongKey) return;
+  lyricSongKey = key;
+  lyricLines = [];
+  const box = $('#lyrics-body');
+  if (box) box.innerHTML = '<p class="lyric-line dim">歌词加载中…</p>';
+  try {
+    const d = await api('/api/lyrics?source=' + encodeURIComponent(song.source)
+      + '&id=' + encodeURIComponent(song.ref_id || song.id || '')
+      + '&name=' + encodeURIComponent(song.title || '')
+      + '&singer=' + encodeURIComponent(song.artist || ''));
+    if (key !== lyricSongKey) return;
+    lyricLines = parseLRC(d.lrc || '');
+    renderLyrics(0);
+  } catch (e) {
+    if (box) box.innerHTML = '<p class="lyric-line dim">暂无歌词</p>';
+  }
+}
+function parseLRC(lrc) {
+  const out = [];
+  lrc.split('\n').forEach(line => {
+    const m = line.match(/\[(\d+):(\d+(?:\.\d+)?)\](.*)/);
+    if (m) {
+      const t = parseInt(m[1]) * 60 + parseFloat(m[2]);
+      const text = m[3].trim();
+      if (text) out.push({ t, text });
+    }
+  });
+  return out.sort((x, y) => x.t - y.t);
+}
+function renderLyrics(curIdx) {
+  const box = $('#lyrics-body');
+  if (!box) return;
+  if (!lyricLines.length) { box.innerHTML = '<p class="lyric-line dim">暂无歌词</p>'; return; }
+  const start = Math.max(0, curIdx - 2);
+  const slice = lyricLines.slice(start, start + 5);
+  box.innerHTML = slice.map((l, i) =>
+    '<p class="lyric-line' + (start + i === curIdx ? '' : ' dim') + '">' + esc(l.text) + '</p>').join('');
+}
+let lastLyricIdx = -1;
+audio.addEventListener('timeupdate', () => {
+  if (!lyricLines.length) return;
+  const t = audio.currentTime;
+  let idx = 0;
+  for (let i = 0; i < lyricLines.length; i++) {
+    if (lyricLines[i].t <= t) idx = i; else break;
+  }
+  if (idx !== lastLyricIdx) { lastLyricIdx = idx; renderLyrics(idx); }
+});
