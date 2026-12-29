@@ -142,8 +142,8 @@ async function resolveStream(song) {
     const data = await api('/api/resolve?source=' + encodeURIComponent(song.source) + '&id=' + encodeURIComponent(song.ref_id || song.id) + '&name=' + encodeURIComponent(song.title||'') + '&singer=' + encodeURIComponent(song.artist||''));
     if (data.error) throw new Error(data.error);
     if (!data.url) throw new Error('未配置解析源');
-    song.stream = data.url;
-    return data.url;
+    song.stream = data.url.startsWith('http://') ? '/api/proxy?url=' + encodeURIComponent(data.url) : data.url;
+    return song.stream;
   }
   throw new Error('该歌曲没有可播放的地址');
 }
@@ -912,3 +912,58 @@ document.querySelector('#player-fav').addEventListener('click', async e => {
     }
   } catch (e) { /* 忽略 */ }
 })();
+
+/* ---------- 发现分类 ---------- */
+const CATEGORIES = ['经典老歌','80年代','90年代','00年代','粤语','国语','英文','日语','韩语','民谣','摇滚','说唱','电子','古风','轻音乐','儿歌','戏曲','爵士','流行','情歌','治愈','影视原声','DJ舞曲','广场舞'];
+function renderCategories() {
+  const grid = document.querySelector('#category-grid');
+  if (!grid || grid.children.length) return;
+  CATEGORIES.forEach(cat => {
+    const b = document.createElement('button');
+    b.className = 'category-chip';
+    b.textContent = cat;
+    b.addEventListener('click', async () => {
+      document.querySelector('#discover-list-title').textContent = cat;
+      const list = $('#discover-songs');
+      list.innerHTML = '<div class="empty">加载中…</div>';
+      try {
+        const d = await api('/api/search?q=' + encodeURIComponent(cat));
+        renderSongs(list, (d.results || []).map(s => norm(s, s.source)), { empty: '暂无歌曲' });
+        list.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } catch (e) { toast(e.message); }
+    });
+    grid.appendChild(b);
+  });
+}
+renderCategories();
+
+/* ---------- 为你推荐：按收藏歌手/歌名智能推荐 ---------- */
+async function loadForYou() {
+  const list = document.querySelector('#foryou-songs');
+  if (!list) return;
+  try {
+    const d = await api('/api/favorites');
+    const favs = d.items || [];
+    if (!favs.length) return;
+    const artists = [...new Set(favs.map(f => f.artist).filter(x => x && x !== '未知歌手'))].slice(0, 3);
+    const queries = artists.length ? artists : favs.slice(0, 2).map(f => f.title);
+    const seen = new Set(favs.map(f => f.source + '|' + f.ref_id + '|' + f.title));
+    let results = [];
+    for (const q of queries) {
+      try {
+        const r = await api('/api/search?q=' + encodeURIComponent(q));
+        results = results.concat(r.results || []);
+      } catch (e) {}
+    }
+    const uniq = [];
+    const keys = new Set();
+    results.forEach(s => {
+      const k = s.source + '|' + s.id + '|' + s.title;
+      if (!seen.has(k) && !keys.has(k)) { keys.add(k); uniq.push(s); }
+    });
+    // 打乱取 20 首
+    uniq.sort(() => Math.random() - 0.5);
+    renderSongs(list, uniq.slice(0, 20).map(s => norm(s, s.source)), { empty: '暂无推荐' });
+  } catch (e) { /* 忽略 */ }
+}
+loadForYou();
