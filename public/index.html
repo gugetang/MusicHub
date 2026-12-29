@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>MusicHub</title>
-<meta name="theme-color" content="#0799a8">
+<meta name="theme-color" content="#fa2d48">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -18,7 +18,7 @@
 <body>
 <div id="app">
   <aside id="sidebar">
-    <div class="logo">MusicHub<span class="logo-note">♪</span></div>
+    <div class="logo"><span class="logo-icon">♪</span><span class="logo-text">音乐<small>MUSIC</small></span></div>
     <nav id="side-nav">
       <button class="nav-item active" data-view="discover"><span class="nav-ico">◎</span><span data-i18n="discover">发现</span></button>
       <button class="nav-item" data-view="search"><span class="nav-ico">⌕</span><span data-i18n="search">搜索</span></button>
@@ -27,8 +27,15 @@
       <button class="nav-item" data-view="mine"><span class="nav-ico">◉</span><span data-i18n="mine">我的</span></button>
       <button class="nav-item admin-only" data-view="admin" hidden><span class="nav-ico">⚙</span><span data-i18n="admin">管理员后台</span></button>
     </nav>
+    <div class="sidebar-playlists">
+      <div class="sidebar-pl-head"><span data-i18n="myPlaylists">我的歌单</span><button class="sidebar-pl-add" id="sidebar-pl-add" aria-label="新建歌单">＋</button></div>
+      <div id="sidebar-pl-list"><div class="sidebar-pl-empty">登录后显示你的歌单</div></div>
+    </div>
     <div class="sidebar-user" id="sidebar-user"></div>
-    <div class="sidebar-foot">MusicHub · 聚合播放</div>
+    <div class="sidebar-foot">
+      <button class="sidebar-foot-btn" id="sidebar-settings">⚙ <span data-i18n="settings">设置</span></button>
+      <button class="sidebar-foot-btn" id="sidebar-help">? <span data-i18n="help">帮助与反馈</span></button>
+    </div>
   </aside>
 
   <main id="main">
@@ -60,7 +67,14 @@
         </div>
         <div class="now-right">
           <div class="lyrics-box">
-            <div class="lyrics-head" data-i18n="lyrics">歌词</div>
+            <div class="lyrics-head">
+              <div class="lyrics-tabs" role="tablist">
+                <button class="lyrics-tab active" id="tab-lyrics" data-i18n="lyrics">歌词</button>
+                <button class="lyrics-tab" id="tab-mv" disabled>MV</button>
+              </div>
+              <span class="mv-title" id="mv-title"></span>
+            </div>
+            <div class="mv-stage" id="mv-stage" hidden><video id="mv-video" controls playsinline></video></div>
             <div class="lyrics-body" id="lyrics-body">
               <p class="lyric-line dim">暂无歌词</p><p class="lyric-line">♪ ♪ ♪</p>
               <p class="lyric-line dim">播放歌曲后，歌词将显示在这里</p>
@@ -76,41 +90,54 @@
 
     <!-- 发现 -->
     <section class="view active" id="view-discover">
-      <div class="topbar">
-        <div class="topbar-logo">MusicHub<span class="logo-note">♪</span></div>
-        <button class="topbar-search" id="discover-search-entry"><span>⌕</span><span data-i18n="searchHint">搜索歌曲、歌手、歌单</span></button>
+      <div class="discover-head">
+        <div class="topbar-logo"><span class="logo-icon">♪</span>音乐</div>
+        <div class="discover-tabs" role="tablist">
+          <button class="dtab active" data-dtab="recommend" data-i18n="recommend">推荐</button>
+          <button class="dtab" data-dtab="rank" data-i18n="rank">排行</button>
+          <button class="dtab" data-dtab="playlists" data-i18n="playlists">歌单</button>
+          <button class="dtab" data-dtab="artists" data-i18n="artists">歌手</button>
+          <button class="dtab" data-dtab="categories" data-i18n="categories">分类</button>
+        </div>
+        <button class="topbar-search" id="discover-search-entry"><span>⌕</span><span data-i18n="searchHint">搜索歌曲、歌手、歌单</span><kbd>⌘K</kbd></button>
         <button class="avatar-btn" id="discover-avatar" aria-label="我的">登录</button>
-      </div>
-      <div class="discover-tabs" role="tablist">
-        <button class="dtab active" data-dtab="recommend" data-i18n="recommend">推荐</button>
-        <button class="dtab" data-dtab="rank" data-i18n="rank">排行</button>
-        <button class="dtab" data-dtab="playlists" data-i18n="playlists">歌单</button>
-        <button class="dtab" data-dtab="artists" data-i18n="artists">歌手</button>
-        <button class="dtab" data-dtab="categories" data-i18n="categories">分类</button>
       </div>
 
       <div class="dpanel active" id="dpanel-recommend">
-        <button class="hero-banner" id="hero-banner">
-          <span class="hero-tag" data-i18n="newRelease">新歌首发</span>
-          <span class="hero-title" data-i18n="heroTitle">华语乐坛精选</span>
-          <span class="hero-sub" data-i18n="heroSub">本周必听 · 热门新歌</span>
-          <span class="hero-dots">● ○ ○</span>
-        </button>
-        <div class="quick-row">
-          <button class="quick-item" data-quick="daily"><span class="quick-ico q1">▦</span><span data-i18n="daily">每日推荐</span></button>
-          <button class="quick-item" data-quick="fm"><span class="quick-ico q2">((•))</span><span data-i18n="fm">私人FM</span></button>
-          <button class="quick-item" data-quick="rank"><span class="quick-ico q3">▥</span><span data-i18n="charts">排行榜</span></button>
-          <button class="quick-item" data-quick="new"><span class="quick-ico q4">♪</span><span data-i18n="newSongs">新歌</span></button>
-          <button class="quick-item" data-quick="mv"><span class="quick-ico q5">▶</span><span>MV</span></button>
+        <div class="hero-banner" id="hero-banner">
+          <div class="hero-copy">
+            <span class="hero-tag">★ <span data-i18n="weeklyPick">本周精选</span></span>
+            <span class="hero-kicker" data-i18n="heroTitle">新歌推荐</span>
+            <span class="hero-title" id="hero-song-title">华语乐坛精选</span>
+            <span class="hero-sub" id="hero-song-sub">本周必听 · 热门新歌</span>
+            <span class="hero-btns">
+              <button class="hero-play" id="hero-play">▶ <span data-i18n="play">播放</span></button>
+              <button class="hero-fav" id="hero-fav">＋ <span data-i18n="favorite">收藏</span></button>
+            </span>
+          </div>
+          <div class="hero-art" id="hero-art"><span>♪</span></div>
+          <span class="hero-dots"><i class="on"></i><i></i><i></i><i></i></span>
         </div>
+        <div class="quick-row">
+          <button class="quick-item" data-quick="daily"><span class="quick-ico q1">◷</span><span class="quick-name" data-i18n="daily">每日推荐</span><span class="quick-sub" data-i18n="dailySub">今日更新</span></button>
+          <button class="quick-item" data-quick="fm"><span class="quick-ico q2">((•))</span><span class="quick-name" data-i18n="fm">私人FM</span><span class="quick-sub" data-i18n="fmSub">懂你的电台</span></button>
+          <button class="quick-item" data-quick="new"><span class="quick-ico q4">✦</span><span class="quick-name" data-i18n="newRelease2">最新发布</span><span class="quick-sub" data-i18n="newSub">新歌速递</span></button>
+          <button class="quick-item" data-quick="rank"><span class="quick-ico q3">♛</span><span class="quick-name" data-i18n="charts2">热门榜单</span><span class="quick-sub" data-i18n="rankSub">实时更新</span></button>
+          <button class="quick-item" data-quick="artists"><span class="quick-ico q5">🎤</span><span class="quick-name" data-i18n="artists">歌手</span><span class="quick-sub" data-i18n="artistsSub">发现好声音</span></button>
+          <button class="quick-item" data-quick="categories"><span class="quick-ico q6">⊞</span><span class="quick-name" data-i18n="categories2">分类电台</span><span class="quick-sub" data-i18n="catSub">多种风格</span></button>
+        </div>
+        <div class="section-head"><h2 data-i18n="forYou">为你推荐</h2>
+          <span class="section-actions"><button class="text-btn" id="discover-refresh" data-i18n="refresh">刷新</button><button class="text-btn muted-btn" id="view-all-playlists"><span data-i18n="viewAll">查看全部</span> ›</button></span>
+        </div>
+        <div id="album-grid" class="album-grid rec-row"><div class="empty">加载中…</div></div>
+        <div class="section-head"><h2 id="discover-list-title">热门单曲</h2>
+          <button class="play-all-btn" id="play-all-btn">▶ <span data-i18n="playAll">播放全部</span></button>
+        </div>
+        <div id="discover-songs" class="song-list card-list ranked-list"><div class="empty">加载中…</div></div>
         <div id="foryou-wrap">
-          <div class="section-head"><h2 data-i18n="forYou">为你推荐</h2></div>
+          <div class="section-head"><h2 data-i18n="guessYou">猜你喜欢</h2></div>
           <div id="foryou-songs" class="song-list card-list"><div class="empty">登录并收藏几首歌后，这里按你的口味推荐</div></div>
         </div>
-        <div class="section-head"><h2 data-i18n="recPlaylists">推荐歌单</h2><button class="text-btn" id="discover-refresh" data-i18n="refresh">刷新</button></div>
-        <div id="album-grid" class="album-grid"><div class="empty">加载中…</div></div>
-        <div class="section-head"><h2 id="discover-list-title">热门歌曲</h2></div>
-        <div id="discover-songs" class="song-list card-list"><div class="empty">加载中…</div></div>
       </div>
 
       <div class="dpanel" id="dpanel-rank">
@@ -121,7 +148,7 @@
             <button class="text-btn chart-tab" data-chart="rising">飙升</button>
           </span>
         </div>
-        <div id="rank-songs" class="song-list card-list"><div class="empty">加载中…</div></div>
+        <div id="rank-songs" class="song-list card-list ranked-list"><div class="empty">加载中…</div></div>
       </div>
 
       <div class="dpanel" id="dpanel-playlists">
