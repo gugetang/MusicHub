@@ -6,11 +6,12 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // 歌词：网易云 / QQ / 酷狗 / 酷我，按平台接口取 LRC
-func registerLyricsHandlers(mux *http.ServeMux) {
-	mux.HandleFunc("/api/lyrics", func(w http.ResponseWriter, r *http.Request) {
+func registerLyricsHandlers(mux *http.ServeMux, app *App) {
+	mux.HandleFunc("/api/lyrics", app.publicLimited("lyrics", 120, time.Minute, func(w http.ResponseWriter, r *http.Request) {
 		source := r.URL.Query().Get("source")
 		id := r.URL.Query().Get("id")
 		name := r.URL.Query().Get("name")
@@ -39,7 +40,7 @@ func registerLyricsHandlers(mux *http.ServeMux) {
 			return
 		}
 		writeJSON(w, 200, map[string]string{"lrc": lrc})
-	})
+	}))
 }
 
 func neteaseLyrics(id string) (string, error) {

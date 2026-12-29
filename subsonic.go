@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/md5"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
@@ -11,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Subsonic 接口：/rest/*.view，支持 u/p（明文或 enc:hex）与 t/s（md5(password+salt)）
@@ -18,29 +20,109 @@ type subsonicServer struct {
 	app *App
 }
 
-func (s *subsonicServer) authOK(r *http.Request) bool {
-	user := s.app.store.getSetting("subsonic_username", "admin")
-	pass := s.app.store.getSetting("subsonic_password", "")
-	if pass == "" {
-		return false
-	}
+func constTimeEqual(a, b string) bool {
+	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+}
+
+// authUser Subsonic 鉴权，返回歌单所有者 user_id。
+// 优先注册用户：u+p（明文或 enc:hex）用 PBKDF2 哈希校验；注册密码不存明文，
+// 故 t/s（md5(password+salt)）无法校验注册用户，只兼容旧配置账号。
+// 旧配置账号视为旧数据/管理员：映射到首个管理员（无管理员时为旧数据 0）。
+func (s *subsonicServer) authUser(r *http.Request) (int64, bool) {
 	q := r.URL.Query()
-	if q.Get("u") != user {
-		return false
+	username := q.Get("u")
+	if username == "" {
+		return 0, false
 	}
+	if u, err := s.app.store.userByUsername(username); err == nil {
+		// 注册用户存在时不再回退旧配置，避免同名旧密码绕过
+		p := q.Get("p")
+		if p == "" || u.Disabled {
+			return 0, false
+		}
+		if strings.HasPrefix(p, "enc:") {
+			b, err := hex.DecodeString(p[4:])
+			if err != nil {
+				return 0, false
+			}
+			p = string(b)
+		}
+		if verifyPassword(p, u.passwordHash) {
+			return u.ID, true
+		}
+		return 0, false
+	}
+	// 旧配置兼容：未设置时回退 env/默认；用户明确清空（墓碑）后 env 不复活
+	user := s.app.store.getSetting("subsonic_username", envOr("SUBSONIC_USERNAME", "admin"))
+	pass := s.app.store.getSetting("subsonic_password", envOr("SUBSONIC_PASSWORD", ""))
+	if user == "" || pass == "" {
+		return 0, false
+	}
+	if !constTimeEqual(username, user) {
+		return 0, false
+	}
+	ok := false
 	if p := q.Get("p"); p != "" {
 		if strings.HasPrefix(p, "enc:") {
 			b, err := hex.DecodeString(p[4:])
-			return err == nil && string(b) == pass
+			ok = err == nil && constTimeEqual(string(b), pass)
+		} else {
+			ok = constTimeEqual(p, pass)
 		}
-		return p == pass
-	}
-	t, salt := q.Get("t"), q.Get("s")
-	if t != "" && salt != "" {
+	} else if t, salt := q.Get("t"), q.Get("s"); t != "" && salt != "" {
 		sum := md5.Sum([]byte(pass + salt))
-		return hex.EncodeToString(sum[:]) == strings.ToLower(t)
+		ok = constTimeEqual(hex.EncodeToString(sum[:]), strings.ToLower(t))
 	}
-	return false
+	if !ok {
+		return 0, false
+	}
+	var adminID int64
+	if err := s.app.store.db.QueryRow(`SELECT id FROM users WHERE role='admin' ORDER BY id LIMIT 1`).Scan(&adminID); err == nil {
+		return adminID, true
+	}
+	return 0, true
+}
+
+func (s *subsonicServer) authOK(r *http.Request) bool {
+	_, ok := s.authUser(r)
+	return ok
+}
+
+// clampPageParam 解析分页参数并钳制到 [min,max]；缺失/非法用 def
+func clampPageParam(r *http.Request, name string, def, min, max int) int {
+	raw := r.URL.Query().Get(name)
+	if raw == "" {
+		return def
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil {
+		return def
+	}
+	if v < min {
+		return min
+	}
+	if v > max {
+		return max
+	}
+	return v
+}
+
+// paginate 按 offset/count 切片，offset/count 已钳制时仍防越界与溢出
+func paginate[T any](items []T, offset, count int) []T {
+	if offset < 0 {
+		offset = 0
+	}
+	if count < 0 {
+		count = 0
+	}
+	if offset >= len(items) {
+		return []T{}
+	}
+	end := offset + count
+	if end < offset || end > len(items) {
+		end = len(items)
+	}
+	return items[offset:end]
 }
 
 type subsonicResponse struct {
@@ -188,11 +270,19 @@ func (s *subsonicServer) fail(w http.ResponseWriter, r *http.Request, code int, 
 
 func (s *subsonicServer) handle(w http.ResponseWriter, r *http.Request) {
 	method := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/rest/"), ".view")
-	if !s.authOK(r) {
+	if s.app.rateLimited(w, r, "subsonic", 600, time.Minute) {
+		return
+	}
+	ownerID, ok := s.authUser(r)
+	if !ok {
 		s.fail(w, r, 40, "Wrong username or password")
 		return
 	}
-	songs, _ := s.app.store.listSongs("")
+	songs, err := s.app.store.listSongs("")
+	if err != nil {
+		s.fail(w, r, 0, "Internal error")
+		return
+	}
 	switch method {
 	case "ping":
 		s.respond(w, r, &subsonicResponse{})
@@ -245,20 +335,10 @@ func (s *subsonicServer) handle(w http.ResponseWriter, r *http.Request) {
 		alb.Song = albumSongs
 		s.respond(w, r, &subsonicResponse{Album: &alb})
 	case "getAlbumList2":
-		size, _ := strconv.Atoi(r.URL.Query().Get("size"))
-		if size <= 0 {
-			size = 50
-		}
-		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		size := clampPageParam(r, "size", 50, 1, 500)
+		offset := clampPageParam(r, "offset", 0, 0, 1<<30)
 		albums := albumsOf(songs, nil)
-		if offset > len(albums) {
-			offset = len(albums)
-		}
-		end := offset + size
-		if end > len(albums) {
-			end = len(albums)
-		}
-		s.respond(w, r, &subsonicResponse{AlbumList2: &subAlbumList2{Album: albums[offset:end]}})
+		s.respond(w, r, &subsonicResponse{AlbumList2: &subAlbumList2{Album: paginate(albums, offset, size)}})
 	case "getSong":
 		id, _ := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
 		sg, err := s.app.store.songByID(id)
@@ -269,12 +349,13 @@ func (s *subsonicServer) handle(w http.ResponseWriter, r *http.Request) {
 		ss := toSubSong(*sg)
 		s.respond(w, r, &subsonicResponse{Song: &ss})
 	case "search3":
-		q := strings.ToLower(r.URL.Query().Get("query"))
+		q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("query")))
 		var sr subSearch3
 		artistSeen := map[string]bool{}
 		albumSeen := map[string]bool{}
 		for _, sg := range songs {
-			if q == "" || strings.Contains(strings.ToLower(sg.Title+" "+sg.Artist+" "+sg.Album), q) {
+			// query=*（及空）匹配全部，Subsonic 客户端常用 * 拉全量
+			if q == "" || q == "*" || strings.Contains(strings.ToLower(sg.Title+" "+sg.Artist+" "+sg.Album), q) {
 				sr.Song = append(sr.Song, toSubSong(sg))
 				if !artistSeen[sg.Artist] {
 					artistSeen[sg.Artist] = true
@@ -287,6 +368,10 @@ func (s *subsonicServer) handle(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		// 尊重 artist/album/song 的 count/offset（默认各 20，钳制 0..500）
+		sr.Artist = paginate(sr.Artist, clampPageParam(r, "artistOffset", 0, 0, 1<<30), clampPageParam(r, "artistCount", 20, 0, 500))
+		sr.Album = paginate(sr.Album, clampPageParam(r, "albumOffset", 0, 0, 1<<30), clampPageParam(r, "albumCount", 20, 0, 500))
+		sr.Song = paginate(sr.Song, clampPageParam(r, "songOffset", 0, 0, 1<<30), clampPageParam(r, "songCount", 20, 0, 500))
 		s.respond(w, r, &subsonicResponse{SearchResult3: &sr})
 	case "stream", "download":
 		id, _ := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
@@ -295,25 +380,29 @@ func (s *subsonicServer) handle(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, 70, "Song not found")
 			return
 		}
-		f, err := os.Open(sg.Path)
+		path, err := s.app.localSongFilePath(sg)
+		if err != nil {
+			s.fail(w, r, 70, "File not found")
+			return
+		}
+		f, err := os.Open(path)
 		if err != nil {
 			s.fail(w, r, 70, "File not found")
 			return
 		}
 		defer f.Close()
-		info, _ := f.Stat()
+		modTime := time.Time{}
+		if info, err := f.Stat(); err == nil {
+			modTime = info.ModTime()
+		}
 		w.Header().Set("Content-Type", contentTypeFor("."+sg.Format))
-		http.ServeContent(w, r, sg.Title+"."+sg.Format, info.ModTime(), f)
+		http.ServeContent(w, r, sg.Title+"."+sg.Format, modTime, f)
 	case "getCoverArt":
 		id, _ := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
 		cover, mime := s.app.store.songCover(id)
-		if len(cover) == 0 {
-			cover, mime = placeholderCover(), "image/svg+xml"
-		}
-		w.Header().Set("Content-Type", mime)
-		_, _ = w.Write(cover)
+		serveCover(w, cover, mime)
 	case "getPlaylists":
-		pls, _ := s.app.store.listPlaylists()
+		pls, _ := s.app.store.listPlaylists(ownerID)
 		out := []subPlaylist{}
 		for _, p := range pls {
 			out = append(out, subPlaylist{ID: strconv.FormatInt(p.ID, 10), Name: p.Name, SongCount: p.Count})
@@ -321,7 +410,7 @@ func (s *subsonicServer) handle(w http.ResponseWriter, r *http.Request) {
 		s.respond(w, r, &subsonicResponse{Playlists: &subPlaylists{Playlist: out}})
 	case "getPlaylist":
 		id, _ := strconv.ParseInt(r.URL.Query().Get("id"), 10, 64)
-		name, items, err := s.app.store.playlistItems(id)
+		name, items, err := s.app.store.playlistItems(ownerID, id)
 		if err != nil {
 			s.fail(w, r, 70, "Playlist not found")
 			return

@@ -19,7 +19,25 @@ func testApp(t *testing.T) *App {
 	}
 	store.setSetting("subsonic_username", "admin")
 	store.setSetting("subsonic_password", "secret")
+	passwordIterations = 1000 // 测试加速；生产默认 600000，哈希串保存实际迭代数
 	return &App{store: store, openlist: newOpenListClient()}
+}
+
+// adminSessionCookie 注册首个管理员（已存在则复用）并返回 session cookie，供需登录的旧测试用
+func adminSessionCookie(t *testing.T, app *App) *http.Cookie {
+	t.Helper()
+	u, err := app.store.userByUsername("adminuser")
+	if err != nil {
+		u, err = app.store.registerUser("adminuser", "管理员", "adminpass123")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	token, err := app.store.createSession(u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Cookie{Name: sessionCookieName, Value: token}
 }
 
 func TestSubsonicAuth(t *testing.T) {
@@ -87,29 +105,29 @@ func TestLocalScanAndPlaylist(t *testing.T) {
 		t.Errorf("tags wrong: %+v", songs[0])
 	}
 	// 歌单 CRUD
-	pid, err := app.store.createPlaylist("我的最爱")
+	pid, err := app.store.createPlaylist(0, "我的最爱")
 	if err != nil {
 		t.Fatal(err)
 	}
-	itemID, err := app.store.addPlaylistItem(pid, PlaylistItem{Title: "测试歌", Artist: "测试歌手", Source: "local", Stream: songs[0].Stream})
+	itemID, err := app.store.addPlaylistItem(0, pid, PlaylistItem{Title: "测试歌", Artist: "测试歌手", Source: "local", Stream: songs[0].Stream})
 	if err != nil {
 		t.Fatal(err)
 	}
-	name, items, err := app.store.playlistItems(pid)
+	name, items, err := app.store.playlistItems(0, pid)
 	if err != nil || name != "我的最爱" || len(items) != 1 {
 		t.Fatalf("playlist name=%s items=%d err=%v", name, len(items), err)
 	}
-	if err := app.store.removePlaylistItem(pid, itemID); err != nil {
+	if err := app.store.removePlaylistItem(0, pid, itemID); err != nil {
 		t.Fatal(err)
 	}
-	_, items, _ = app.store.playlistItems(pid)
+	_, items, _ = app.store.playlistItems(0, pid)
 	if len(items) != 0 {
 		t.Errorf("after remove items=%d", len(items))
 	}
-	if err := app.store.deletePlaylist(pid); err != nil {
+	if err := app.store.deletePlaylist(0, pid); err != nil {
 		t.Fatal(err)
 	}
-	pls, _ := app.store.listPlaylists()
+	pls, _ := app.store.listPlaylists(0)
 	if len(pls) != 0 {
 		t.Errorf("after delete playlists=%d", len(pls))
 	}

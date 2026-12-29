@@ -7,8 +7,8 @@ import (
 )
 
 // MV 播放地址：网易云 mv/url，QQ 需 vid（搜索结果带 mv 字段时）
-func registerMVHandlers(mux *http.ServeMux) {
-	mux.HandleFunc("/api/mv", func(w http.ResponseWriter, r *http.Request) {
+func registerMVHandlers(mux *http.ServeMux, app *App) {
+	mux.HandleFunc("/api/mv", app.requireUser(func(w http.ResponseWriter, r *http.Request) {
 		source := r.URL.Query().Get("source")
 		mvid := r.URL.Query().Get("mvid")
 		if mvid == "" {
@@ -28,7 +28,7 @@ func registerMVHandlers(mux *http.ServeMux) {
 			return
 		}
 		writeJSON(w, 200, map[string]string{"url": u})
-	})
+	}))
 }
 
 func neteaseMVURL(mvid string) (string, error) {
@@ -50,6 +50,9 @@ func neteaseMVURL(mvid string) (string, error) {
 	}
 	if best == "" {
 		return "", fmt.Errorf("未找到 MV 地址")
+	}
+	if _, err := validateOutboundURL(best); err != nil {
+		return "", fmt.Errorf("MV 地址无效")
 	}
 	return best, nil
 }

@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,10 +13,83 @@ import (
 
 var audioExts = map[string]bool{".mp3": true, ".flac": true, ".m4a": true, ".ogg": true, ".wav": true, ".aac": true, ".opus": true}
 
+const maxTagHeadBytes = 8 << 20 // 标签/封面只读文件头 8MB，不全读大文件
+
+// pathWithin 判断 p 是否在 root 内（含 root 本身）；两者都应为已清理的绝对路径
+func pathWithin(root, p string) bool {
+	if p == root {
+		return true
+	}
+	return strings.HasPrefix(p, strings.TrimSuffix(root, string(filepath.Separator))+string(filepath.Separator))
+}
+
+// resolveWithinDir 解析符号链接后校验目标仍在 dir 内，返回解析后的绝对路径
+func resolveWithinDir(dir, path string) (string, error) {
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	root, err = filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	resolved, err = filepath.Abs(resolved)
+	if err != nil {
+		return "", err
+	}
+	if !pathWithin(root, resolved) {
+		return "", fmt.Errorf("文件不在音乐目录内")
+	}
+	return resolved, nil
+}
+
+// localSongFilePath 播放前校验：索引路径解析后必须仍在当前 music_dir 内
+// （防符号链接指向目录外、防 music_dir 变更后旧索引越界播放）
+func (a *App) localSongFilePath(sg *Song) (string, error) {
+	dir := a.musicDir()
+	if dir == "" {
+		return "", fmt.Errorf("未设置音乐目录")
+	}
+	return resolveWithinDir(dir, sg.Path)
+}
+
 func scanMusicDir(store *Store, dir string) (int, error) {
+	store.scanMu.Lock()
+	defer store.scanMu.Unlock()
+	if dir == "" {
+		return 0, fmt.Errorf("未设置音乐目录")
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return 0, err // 目录不存在：直接报错，绝不清理索引
+	}
+	if !info.IsDir() {
+		return 0, fmt.Errorf("音乐目录不是文件夹: %s", dir)
+	}
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return 0, err
+	}
+	if root, err = filepath.Abs(root); err != nil {
+		return 0, err
+	}
+	indexed, err := store.songIndexState()
+	if err != nil {
+		return 0, err
+	}
+	seen := map[string]bool{}
 	count := 0
-	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+	walkErr := false
+	err = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
+			walkErr = true // 子目录读不了等：跳过该处，且本次不做 stale 清理
+			if d != nil && d.IsDir() {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		if d.IsDir() {
@@ -24,35 +99,75 @@ func scanMusicDir(store *Store, dir string) (int, error) {
 		if !audioExts[ext] {
 			return nil
 		}
-		info, err := d.Info()
-		if err != nil {
+		// 符号链接目标必须在音乐目录内；普通文件由遍历保证在内
+		resolved := path
+		if d.Type()&os.ModeSymlink != 0 {
+			r, err := resolveWithinDir(root, path)
+			if err != nil {
+				return nil
+			}
+			resolved = r
+		}
+		fi, err := os.Stat(resolved)
+		if err != nil || !fi.Mode().IsRegular() {
 			return nil
 		}
-		sg := &Song{Path: path, Size: info.Size(), Format: strings.TrimPrefix(ext, ".")}
+		seen[resolved] = true
+		count++
+		mtimeNs := fi.ModTime().UnixNano()
+		// 增量：size+mtime 未变则跳过读头解析与写库
+		if prev, ok := indexed[resolved]; ok && prev[0] == fi.Size() && prev[1] == mtimeNs && mtimeNs != 0 {
+			return nil
+		}
+		sg := &Song{Path: resolved, Size: fi.Size(), Format: strings.TrimPrefix(ext, ".")}
 		sg.Title = strings.TrimSuffix(d.Name(), filepath.Ext(d.Name()))
 		sg.Artist = "未知歌手"
 		sg.Album = "未知专辑"
 		var cover []byte
 		var coverMime string
-		if data, err := os.ReadFile(path); err == nil {
-			// 只读头部解析标签，避免大文件全读；封面可能较大，限 8MB 头部
-			head := data
-			if len(head) > 8<<20 {
-				head = head[:8<<20]
-			}
-			switch ext {
-			case ".mp3":
-				parseID3v2(head, sg, &cover, &coverMime)
-			case ".flac":
-				parseFLAC(head, sg, &cover, &coverMime)
+		if ext == ".mp3" || ext == ".flac" {
+			if f, err := os.Open(resolved); err == nil {
+				head, _ := io.ReadAll(io.LimitReader(f, maxTagHeadBytes))
+				_ = f.Close()
+				if ext == ".mp3" {
+					parseID3v2(head, sg, &cover, &coverMime)
+				} else {
+					parseFLAC(head, sg, &cover, &coverMime)
+				}
 			}
 		}
-		if err := store.upsertSong(sg, cover, coverMime); err == nil {
-			count++
-		}
+		_ = store.upsertSong(sg, cover, coverMime, mtimeNs)
 		return nil
 	})
-	return count, err
+	if err != nil {
+		return count, err
+	}
+	// stale 清理：仅在遍历完整成功时。删除本次未见且（在扫描目录内，或文件已不存在）的索引；
+	// 目录外且文件仍存在的旧索引保留（换目录不误删，播放时另有目录校验）。
+	if !walkErr {
+		var stale []string
+		for p := range indexed {
+			if seen[p] {
+				continue
+			}
+			if pathWithin(root, p) {
+				stale = append(stale, p)
+				continue
+			}
+			// 旧版相对路径等：能解析到扫描目录内也算本目录 stale
+			if abs, err := filepath.Abs(p); err == nil && pathWithin(root, abs) {
+				stale = append(stale, p)
+				continue
+			}
+			if _, err := os.Stat(p); os.IsNotExist(err) {
+				stale = append(stale, p)
+			}
+		}
+		if err := store.deleteSongsByPaths(stale); err != nil {
+			return count, err
+		}
+	}
+	return count, nil
 }
 
 // ---- ID3v2 ----

@@ -6,12 +6,14 @@ import (
 	"crypto/md5"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dop251/goja"
@@ -20,32 +22,51 @@ import (
 
 // LX 自定义源脚本运行器：兼容 lx-music 自定义源协议（globalThis.lx）
 // 设置里填脚本 URL 或上传 .js 文件，聚合搜索播放时用脚本解析播放链接。
+//
+// 并发/超时模型：resolve 持 lx.mu 串行执行；脚本加载与调用都有 watchdog，
+// 超时用 goja Interrupt 打断 JS 死循环并把 runner 标记 broken，下次调用
+// 重建事件循环——不会永久持锁。若脚本卡在原生 Go 函数里（Interrupt 打不断），
+// 旧 loop 只 StopNoWait 放弃、不阻塞恢复（极端情况下泄漏一个 goroutine）。
 
 var lxSourceMap = map[string]string{
 	"netease": "wy", "qq": "tx", "kugou": "kg", "kuwo": "kw", "migu": "mg",
 }
 
+const (
+	lxMaxScript   = 4 << 20
+	lxMaxResponse = 8 << 20
+	lxMaxReqBody  = 1 << 20
+)
+
+// var 而非常量：仅供测试缩短等待，生产不改
+var (
+	lxLoadTimeout = 10 * time.Second
+	lxCallTimeout = 30 * time.Second
+)
+
 type lxRunner struct {
 	mu      sync.Mutex
 	script  string
 	loop    *eventloop.EventLoop
-	vm      *goja.Runtime
+	vm      atomic.Pointer[goja.Runtime]
+	broken  bool
+	stateMu sync.Mutex // 保护 handler/sources（事件循环线程写、调用线程读）
 	handler goja.Callable
 	sources map[string]bool
 }
 
 var lx = &lxRunner{}
 
-var lxSongName, lxSongSinger string
-
 func fetchLXScript(scriptURL string) (string, error) {
+	if _, err := validateOutboundURL(scriptURL); err != nil {
+		return "", err
+	}
 	req, err := http.NewRequest(http.MethodGet, scriptURL, nil)
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0")
-	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := safeHTTPClient(15 * time.Second).Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -53,8 +74,11 @@ func fetchLXScript(scriptURL string) (string, error) {
 	if resp.StatusCode != 200 {
 		return "", fmt.Errorf("音源脚本下载失败 HTTP %d", resp.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	return string(data), err
+	data, err := readAllLimited(resp.Body, lxMaxScript)
+	if err != nil {
+		return "", fmt.Errorf("音源脚本过大: %v", err)
+	}
+	return string(data), nil
 }
 
 func (r *lxRunner) load(scriptURL string) error {
@@ -65,32 +89,60 @@ func (r *lxRunner) load(scriptURL string) error {
 	return r.loadScript(script)
 }
 
-func (r *lxRunner) loadScript(script string) error {
-	if script == r.script && r.handler != nil {
-		return nil
-	}
-	if r.loop != nil {
-		r.loop.Stop()
-	}
+func (r *lxRunner) getHandler() goja.Callable {
+	r.stateMu.Lock()
+	defer r.stateMu.Unlock()
+	return r.handler
+}
+
+func (r *lxRunner) sourceCount() int {
+	r.stateMu.Lock()
+	defer r.stateMu.Unlock()
+	return len(r.sources)
+}
+
+// invalidate 标记 runner 不可用，下次 loadScript 重建；不阻塞等待旧 loop
+func (r *lxRunner) invalidate() {
+	r.broken = true
+	r.script = ""
+	r.stateMu.Lock()
 	r.handler = nil
 	r.sources = nil
+	r.stateMu.Unlock()
+	if r.loop != nil {
+		r.loop.StopNoWait()
+		r.loop = nil
+	}
+}
+
+func (r *lxRunner) loadScript(script string) error {
+	if len(script) > lxMaxScript {
+		return fmt.Errorf("音源脚本过大")
+	}
+	if script == r.script && !r.broken && r.getHandler() != nil {
+		return nil
+	}
+	r.invalidate()
+	r.broken = false
 	loop := eventloop.NewEventLoop()
 	r.loop = loop
 	loop.Start()
 	done := make(chan error, 1)
 	loop.RunOnLoop(func(vm *goja.Runtime) {
-		r.vm = vm
+		r.vm.Store(vm)
 		lxObj := vm.NewObject()
 		eventNames := vm.NewObject()
 		_ = eventNames.Set("inited", "inited")
 		_ = eventNames.Set("request", "request")
 		_ = eventNames.Set("updateAlert", "updateAlert")
 		_ = lxObj.Set("EVENT_NAMES", eventNames)
-		_ = lxObj.Set("request", r.lxRequest())
+		_ = lxObj.Set("request", r.lxRequest(loop, vm))
 		_ = lxObj.Set("on", func(call goja.FunctionCall) goja.Value {
 			if call.Argument(0).String() == "request" {
 				if fn, ok := goja.AssertFunction(call.Argument(1)); ok {
+					r.stateMu.Lock()
 					r.handler = fn
+					r.stateMu.Unlock()
 				}
 			}
 			return goja.Undefined()
@@ -99,12 +151,15 @@ func (r *lxRunner) loadScript(script string) error {
 			if call.Argument(0).String() == "inited" {
 				var info map[string]any
 				_ = vm.ExportTo(call.Argument(1), &info)
-				r.sources = map[string]bool{}
-				if srcs, ok := info["sources"].(map[string]any); ok {
-					for k := range srcs {
-						r.sources[k] = true
+				srcs := map[string]bool{}
+				if m, ok := info["sources"].(map[string]any); ok {
+					for k := range m {
+						srcs[k] = true
 					}
 				}
+				r.stateMu.Lock()
+				r.sources = srcs
+				r.stateMu.Unlock()
 			}
 			return goja.Undefined()
 		})
@@ -116,27 +171,10 @@ func (r *lxRunner) loadScript(script string) error {
 			return vm.ToValue(hex.EncodeToString(h[:]))
 		})
 		_ = cryptoObj.Set("aesEncrypt", func(call goja.FunctionCall) goja.Value {
-			data := []byte(call.Argument(0).String())
-			mode := call.Argument(1).String()
-			key := []byte(call.Argument(2).String())
-			iv := []byte(call.Argument(3).String())
-			block, err := aes.NewCipher(key)
+			out, err := lxAESEncrypt(vm, call)
 			if err != nil {
 				panic(vm.NewGoError(err))
 			}
-			pad := aes.BlockSize - len(data)%aes.BlockSize
-			for i := 0; i < pad; i++ {
-				data = append(data, byte(pad))
-			}
-			out := make([]byte, len(data))
-			if strings.Contains(mode, "ecb") {
-				for i := 0; i < len(data); i += aes.BlockSize {
-					block.Encrypt(out[i:i+aes.BlockSize], data[i:i+aes.BlockSize])
-				}
-			} else {
-				cipher.NewCBCEncrypter(block, iv).CryptBlocks(out, data)
-			}
-			// 返回 Buffer 兼容对象：toString('base64'|'hex')
 			obj := vm.NewObject()
 			_ = obj.Set("toString", func(c goja.FunctionCall) goja.Value {
 				if c.Argument(0).String() == "hex" {
@@ -164,76 +202,180 @@ func (r *lxRunner) loadScript(script string) error {
 		_, err := vm.RunString(script)
 		done <- err
 	})
-	if err := <-done; err != nil {
-		return fmt.Errorf("音源脚本运行失败: %v", err)
+	// watchdog：脚本顶层死循环时 Interrupt 打断
+	timer := time.NewTimer(lxLoadTimeout)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		if err != nil {
+			r.invalidate()
+			return fmt.Errorf("音源脚本运行失败: %v", err)
+		}
+	case <-timer.C:
+		if vm := r.vm.Load(); vm != nil {
+			vm.Interrupt("lx script load timeout")
+		}
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+		}
+		r.invalidate()
+		return fmt.Errorf("音源脚本加载超时")
 	}
-	for i := 0; i < 50 && len(r.sources) == 0; i++ {
+	// 等脚本异步 send('inited')（至多 5s，沿用旧行为）
+	for i := 0; i < 50 && r.sourceCount() == 0; i++ {
 		time.Sleep(100 * time.Millisecond)
 	}
-	if r.handler == nil {
+	if r.getHandler() == nil {
+		r.invalidate()
 		return fmt.Errorf("音源脚本未注册 request 处理器")
 	}
 	r.script = script
 	return nil
 }
 
-// lxRequest 实现 lx.request(url, options, callback)，回调在事件循环线程执行
-func (r *lxRunner) lxRequest() func(goja.FunctionCall) goja.Value {
+// lxAESEncrypt 校验 key/IV/mode，非法参数返回 error（转 JS 异常），绝不 panic
+func lxAESEncrypt(vm *goja.Runtime, call goja.FunctionCall) ([]byte, error) {
+	argStr := func(i int) (string, bool) {
+		v := call.Argument(i)
+		if v == nil || goja.IsUndefined(v) || goja.IsNull(v) {
+			return "", false
+		}
+		return v.String(), true
+	}
+	dataStr, _ := argStr(0)
+	mode, ok := argStr(1)
+	if !ok {
+		return nil, fmt.Errorf("aesEncrypt 缺少 mode")
+	}
+	keyStr, ok := argStr(2)
+	if !ok {
+		return nil, fmt.Errorf("aesEncrypt 缺少 key")
+	}
+	key := []byte(keyStr)
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, fmt.Errorf("aesEncrypt key 长度须为 16/24/32 字节")
+	}
+	mode = strings.ToLower(mode)
+	isECB := strings.Contains(mode, "ecb")
+	isCBC := strings.Contains(mode, "cbc")
+	if isECB == isCBC {
+		return nil, fmt.Errorf("aesEncrypt 不支持的 mode: %s", mode)
+	}
+	var iv []byte
+	if isCBC {
+		ivStr, ok := argStr(3)
+		if !ok || len(ivStr) != aes.BlockSize {
+			return nil, fmt.Errorf("aesEncrypt CBC 的 iv 须为 16 字节")
+		}
+		iv = []byte(ivStr)
+	}
+	data := []byte(dataStr)
+	pad := aes.BlockSize - len(data)%aes.BlockSize
+	for i := 0; i < pad; i++ {
+		data = append(data, byte(pad))
+	}
+	out := make([]byte, len(data))
+	if isECB {
+		for i := 0; i < len(data); i += aes.BlockSize {
+			block.Encrypt(out[i:i+aes.BlockSize], data[i:i+aes.BlockSize])
+		}
+	} else {
+		cipher.NewCBCEncrypter(block, iv).CryptBlocks(out, data)
+	}
+	return out, nil
+}
+
+// lxRequest 实现 lx.request(url, options, callback)，回调在事件循环线程执行。
+// 出站走安全 client（脚本给的任意 URL 不得打内网）；远程 JSON 用 encoding/json
+// 解析后转 JS 值，禁止 RunString eval 远程内容。
+func (r *lxRunner) lxRequest(loop *eventloop.EventLoop, vm *goja.Runtime) func(goja.FunctionCall) goja.Value {
 	return func(call goja.FunctionCall) goja.Value {
+		cb, ok := goja.AssertFunction(call.Argument(2))
+		if !ok || cb == nil {
+			return goja.Undefined() // 无回调直接忽略，不发请求、不 panic
+		}
 		urlStr := call.Argument(0).String()
 		var opts map[string]any
-		_ = r.vm.ExportTo(call.Argument(1), &opts)
-		cb, _ := goja.AssertFunction(call.Argument(2))
+		_ = vm.ExportTo(call.Argument(1), &opts)
+		fail := func(msg string) {
+			loop.RunOnLoop(func(vm *goja.Runtime) {
+				_, _ = cb(goja.Undefined(), vm.ToValue(msg), goja.Undefined())
+			})
+		}
 		go func() {
+			if _, err := validateOutboundURL(urlStr); err != nil {
+				fail(err.Error())
+				return
+			}
 			method := "GET"
 			if m, ok := opts["method"].(string); ok && m != "" {
 				method = strings.ToUpper(m)
 			}
+			switch method {
+			case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodHead, http.MethodPatch, http.MethodOptions:
+			default:
+				fail("不支持的请求方法: " + method)
+				return
+			}
 			var body io.Reader
 			if b, ok := opts["body"].(string); ok && b != "" {
+				if len(b) > lxMaxReqBody {
+					fail("请求体过大")
+					return
+				}
 				body = strings.NewReader(b)
 			} else if form, ok := opts["form"].(map[string]any); ok {
 				vals := url.Values{}
 				for k, v := range form {
 					vals.Set(k, fmt.Sprint(v))
 				}
-				body = strings.NewReader(vals.Encode())
+				encoded := vals.Encode()
+				if len(encoded) > lxMaxReqBody {
+					fail("请求体过大")
+					return
+				}
+				body = strings.NewReader(encoded)
 				if method == "GET" {
 					method = "POST"
 				}
 			}
 			req, err := http.NewRequest(method, urlStr, body)
 			if err != nil {
-				r.loop.RunOnLoop(func(vm *goja.Runtime) {
-					_, _ = cb(goja.Undefined(), vm.ToValue(err.Error()), goja.Undefined())
-				})
+				fail(err.Error())
 				return
 			}
 			req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36")
 			if headers, ok := opts["headers"].(map[string]any); ok {
 				for k, v := range headers {
+					if strings.EqualFold(k, "Host") || strings.EqualFold(k, "Content-Length") {
+						continue
+					}
 					req.Header.Set(k, fmt.Sprint(v))
 				}
 			}
-			client := &http.Client{Timeout: 15 * time.Second}
-			resp, err := client.Do(req)
+			resp, err := safeHTTPClient(15 * time.Second).Do(req)
 			if err != nil {
-				r.loop.RunOnLoop(func(vm *goja.Runtime) {
-					_, _ = cb(goja.Undefined(), vm.ToValue(err.Error()), goja.Undefined())
-				})
+				fail(err.Error())
 				return
 			}
 			defer resp.Body.Close()
-			data, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+			data, err := readAllLimited(resp.Body, lxMaxResponse)
+			if err != nil {
+				fail(err.Error())
+				return
+			}
 			text := string(data)
 			status := resp.StatusCode
 			statusText := resp.Status
-			r.loop.RunOnLoop(func(vm *goja.Runtime) {
+			loop.RunOnLoop(func(vm *goja.Runtime) {
 				var bodyVal goja.Value
 				trimmed := strings.TrimSpace(text)
 				if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
-					if v, err := vm.RunString("(" + text + ")"); err == nil {
-						bodyVal = v
+					var parsed any
+					if err := json.Unmarshal([]byte(trimmed), &parsed); err == nil {
+						bodyVal = vm.ToValue(parsed)
 					}
 				}
 				if bodyVal == nil {
@@ -250,16 +392,33 @@ func (r *lxRunner) lxRequest() func(goja.FunctionCall) goja.Value {
 	}
 }
 
-func (r *lxRunner) callMusicURL(lxSrc, id string) (string, error) {
+func (r *lxRunner) callMusicURL(lxSrc, id, name, singer string) (string, error) {
+	handler := r.getHandler()
+	if handler == nil || r.loop == nil {
+		return "", fmt.Errorf("音源脚本未加载")
+	}
+	loop := r.loop
 	done := make(chan string, 1)
 	errCh := make(chan error, 1)
-	r.loop.RunOnLoop(func(vm *goja.Runtime) {
+	sendDone := func(u string) {
+		select {
+		case done <- u:
+		default:
+		}
+	}
+	sendErr := func(err error) {
+		select {
+		case errCh <- err:
+		default:
+		}
+	}
+	loop.RunOnLoop(func(vm *goja.Runtime) {
 		musicInfo := vm.NewObject()
 		_ = musicInfo.Set("songmid", id)
 		_ = musicInfo.Set("hash", id)
 		_ = musicInfo.Set("id", id)
-		_ = musicInfo.Set("name", lxSongName)
-		_ = musicInfo.Set("singer", lxSongSinger)
+		_ = musicInfo.Set("name", name)
+		_ = musicInfo.Set("singer", singer)
 		_ = musicInfo.Set("albumName", "")
 		_ = musicInfo.Set("interval", "")
 		_ = musicInfo.Set("img", "")
@@ -273,66 +432,76 @@ func (r *lxRunner) callMusicURL(lxSrc, id string) (string, error) {
 		_ = arg.Set("source", lxSrc)
 		_ = arg.Set("action", "musicUrl")
 		_ = arg.Set("info", info)
-		val, err := r.handler(goja.Undefined(), arg)
+		val, err := handler(goja.Undefined(), arg)
 		if err != nil {
-			errCh <- fmt.Errorf("音源解析失败: %v", err)
+			sendErr(fmt.Errorf("音源解析失败: %v", err))
 			return
 		}
-		if obj := val.ToObject(vm); obj != nil {
-			if then, ok := goja.AssertFunction(obj.Get("then")); ok {
-				onOK := vm.ToValue(func(call goja.FunctionCall) goja.Value {
-					done <- call.Argument(0).String()
-					return goja.Undefined()
-				})
-				onErr := vm.ToValue(func(call goja.FunctionCall) goja.Value {
-					errCh <- fmt.Errorf("%v", call.Argument(0))
-					return goja.Undefined()
-				})
-				if _, err := then(obj, onOK, onErr); err != nil {
-					errCh <- err
+		if val != nil {
+			if obj := val.ToObject(vm); obj != nil {
+				if then, ok := goja.AssertFunction(obj.Get("then")); ok {
+					onOK := vm.ToValue(func(call goja.FunctionCall) goja.Value {
+						sendDone(call.Argument(0).String())
+						return goja.Undefined()
+					})
+					onErr := vm.ToValue(func(call goja.FunctionCall) goja.Value {
+						sendErr(fmt.Errorf("%v", call.Argument(0)))
+						return goja.Undefined()
+					})
+					if _, err := then(obj, onOK, onErr); err != nil {
+						sendErr(err)
+					}
+					return
 				}
-				return
 			}
+			sendDone(val.String())
+			return
 		}
-		done <- val.String()
+		sendErr(fmt.Errorf("音源未返回播放链接"))
 	})
+	timer := time.NewTimer(lxCallTimeout)
+	defer timer.Stop()
 	select {
 	case u := <-done:
-		if strings.HasPrefix(u, "http") {
-			return u, nil
+		if _, err := validateOutboundURL(u); err != nil {
+			return "", fmt.Errorf("音源未返回有效播放链接: %v", err)
 		}
-		return "", fmt.Errorf("音源未返回播放链接: %s", u)
+		return u, nil
 	case err := <-errCh:
 		return "", err
-	case <-time.After(30 * time.Second):
+	case <-timer.C:
+		// 打断可能死循环的 JS 并废弃该 runner，下次调用重建，不永久持锁
+		if vm := r.vm.Load(); vm != nil {
+			vm.Interrupt("lx call timeout")
+		}
+		r.invalidate()
 		return "", fmt.Errorf("音源解析超时")
 	}
 }
 
-// resolveLX 用 LX 音源脚本 URL 解析播放链接
-func resolveLX(scriptURL, source, id string) (string, error) {
-	lxSrc, ok := lxSourceMap[source]
-	if !ok {
-		lxSrc = source
+func lxSourceName(source string) string {
+	if s, ok := lxSourceMap[source]; ok {
+		return s
 	}
+	return source
+}
+
+// resolveLX 用 LX 音源脚本 URL 解析播放链接（name/singer 参数传递，无全局竞态）
+func resolveLX(scriptURL, source, id, name, singer string) (string, error) {
 	lx.mu.Lock()
 	defer lx.mu.Unlock()
 	if err := lx.load(scriptURL); err != nil {
 		return "", err
 	}
-	return lx.callMusicURL(lxSrc, id)
+	return lx.callMusicURL(lxSourceName(source), id, name, singer)
 }
 
 // resolveLXScript 用已保存的音源脚本内容解析
-func resolveLXScript(script, source, id string) (string, error) {
-	lxSrc, ok := lxSourceMap[source]
-	if !ok {
-		lxSrc = source
-	}
+func resolveLXScript(script, source, id, name, singer string) (string, error) {
 	lx.mu.Lock()
 	defer lx.mu.Unlock()
 	if err := lx.loadScript(script); err != nil {
 		return "", err
 	}
-	return lx.callMusicURL(lxSrc, id)
+	return lx.callMusicURL(lxSourceName(source), id, name, singer)
 }

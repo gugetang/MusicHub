@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>MusicHub</title>
-<meta name="theme-color" content="#fa2d48">
+<meta name="theme-color" content="#0799a8">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -13,125 +13,281 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
+<script>try{var p=JSON.parse(localStorage.getItem('musichub-prefs-v1')||'{}');var t=p.theme||'system';document.documentElement.dataset.theme=t==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;}catch(e){}</script>
 </head>
 <body>
 <div id="app">
-  <!-- 左侧导航（桌面） -->
   <aside id="sidebar">
-    <div class="logo"><span class="logo-icon">♪</span> MusicHub</div>
+    <div class="logo">MusicHub<span class="logo-note">♪</span></div>
     <nav id="side-nav">
-      <button class="nav-item active" data-view="discover"><span class="nav-ico">◎</span>发现音乐</button>
-      <button class="nav-item" data-view="search"><span class="nav-ico">⌕</span>聚合搜索</button>
-      <button class="nav-item" data-view="local"><span class="nav-ico">♫</span>本地音乐</button>
-      <button class="nav-item" data-view="openlist"><span class="nav-ico">☁</span>OpenList云端</button>
-      <button class="nav-item" data-view="playlists"><span class="nav-ico">☰</span>我的歌单</button>
-      <button class="nav-item" data-view="settings"><span class="nav-ico">⚙</span>设置</button>
+      <button class="nav-item active" data-view="discover"><span class="nav-ico">◎</span><span data-i18n="discover">发现</span></button>
+      <button class="nav-item" data-view="search"><span class="nav-ico">⌕</span><span data-i18n="search">搜索</span></button>
+      <button class="nav-item" data-view="library"><span class="nav-ico">♫</span><span data-i18n="library">曲库</span></button>
+      <button class="nav-item" data-view="playlists"><span class="nav-ico">☰</span><span data-i18n="playlists">歌单</span></button>
+      <button class="nav-item" data-view="mine"><span class="nav-ico">◉</span><span data-i18n="mine">我的</span></button>
+      <button class="nav-item admin-only" data-view="admin" hidden><span class="nav-ico">⚙</span><span data-i18n="admin">管理员后台</span></button>
     </nav>
+    <div class="sidebar-user" id="sidebar-user"></div>
     <div class="sidebar-foot">MusicHub · 聚合播放</div>
   </aside>
 
-  <!-- 主区 -->
   <main id="main">
     <!-- 现在播放 -->
     <section id="view-now" hidden>
-      <div class="now-head"><h1 class="view-title">现在播放</h1><button class="icon-btn" id="now-close" aria-label="关闭">✕</button></div>
+      <div class="now-head"><h1 class="view-title" data-i18n="nowPlaying">现在播放</h1><button class="icon-btn" id="now-close" aria-label="关闭">✕</button></div>
       <div class="now-wrap">
         <div class="now-left">
           <div class="now-cover" id="now-cover"><span id="now-cover-fallback">♪</span><img id="now-cover-img" alt="" hidden></div>
           <div class="now-title" id="now-title">未在播放</div>
-          <div class="now-artist" id="now-artist">从发现、搜索或本地音乐中选一首歌</div>
+          <div class="now-artist" id="now-artist">从发现、搜索或曲库中选一首歌</div>
           <div id="now-badge"></div>
+          <div class="now-controls">
+            <div class="progress-row now-progress-row">
+              <span class="time" id="now-time-current">0:00</span>
+              <input type="range" id="now-progress" min="0" max="1000" value="0" aria-label="播放进度">
+              <span class="time" id="now-time-duration">0:00</span>
+            </div>
+            <div class="player-controls now-btn-row">
+              <button class="icon-btn" id="now-mode-btn" title="播放模式" aria-label="播放模式">⇄</button>
+              <button class="icon-btn" id="now-prev-btn" title="上一首" aria-label="上一首">⏮</button>
+              <button class="play-btn" id="now-play-btn" title="播放/暂停" aria-label="播放/暂停">▶</button>
+              <button class="icon-btn" id="now-next-btn" title="下一首" aria-label="下一首">⏭</button>
+              <button class="icon-btn" id="now-fav-btn" title="收藏" aria-label="收藏">♡</button>
+              <button class="icon-btn" id="now-add-btn" title="加入歌单" aria-label="加入歌单">＋</button>
+            </div>
+            <div class="mode-label" id="now-mode-label">顺序</div>
+          </div>
         </div>
         <div class="now-right">
           <div class="lyrics-box">
-            <div class="lyrics-head">歌词</div>
+            <div class="lyrics-head" data-i18n="lyrics">歌词</div>
             <div class="lyrics-body" id="lyrics-body">
-              <p class="lyric-line dim">暂无歌词</p>
-              <p class="lyric-line">♪ ♪ ♪</p>
+              <p class="lyric-line dim">暂无歌词</p><p class="lyric-line">♪ ♪ ♪</p>
               <p class="lyric-line dim">播放歌曲后，歌词将显示在这里</p>
             </div>
           </div>
           <div class="queue-box">
-            <div class="queue-head"><span>播放队列</span><span id="queue-count" class="muted"></span></div>
+            <div class="queue-head"><span data-i18n="queue">播放队列</span><span id="queue-count" class="muted"></span></div>
             <div id="queue-list" class="song-list"></div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- 发现音乐 -->
+    <!-- 发现 -->
     <section class="view active" id="view-discover">
-      <h1 class="view-title">发现音乐</h1>
-      <div class="section-head"><h2>歌曲分类</h2></div>
-      <div id="category-grid" class="category-grid"></div>
-      <div class="section-head"><h2>为你推荐</h2></div>
-      <div id="foryou-songs" class="song-list card-list"><div class="empty">收藏几首歌后，这里按你的口味推荐</div></div>
-      <div class="section-head"><h2>推荐歌单</h2><button class="text-btn" id="discover-refresh">刷新</button></div>
-      <div id="album-grid" class="album-grid"><div class="empty">加载中…</div></div>
-      <div class="section-head"><h2 id="discover-list-title">热歌榜</h2>
-        <span class="chart-tabs">
-          <button class="text-btn chart-tab active" data-chart="hot">热歌</button>
-          <button class="text-btn chart-tab" data-chart="new">新歌</button>
-          <button class="text-btn chart-tab" data-chart="rising">飙升</button>
-        </span>
+      <div class="topbar">
+        <div class="topbar-logo">MusicHub<span class="logo-note">♪</span></div>
+        <button class="topbar-search" id="discover-search-entry"><span>⌕</span><span data-i18n="searchHint">搜索歌曲、歌手、歌单</span></button>
+        <button class="avatar-btn" id="discover-avatar" aria-label="我的">登录</button>
       </div>
-      <div id="discover-songs" class="song-list card-list"><div class="empty">加载中…</div></div>
-    </section>
-
-    <!-- 聚合搜索 -->
-    <section class="view" id="view-search">
-      <h1 class="view-title">聚合搜索</h1>
-      <p class="view-sub">网易云 · QQ音乐 · 酷狗 · 酷我 · 咪咕</p>
-      <form class="search-bar" id="search-form">
-        <input id="search-input" type="search" placeholder="搜索歌曲、歌手、专辑…" autocomplete="off">
-        <button type="submit" class="primary-btn">搜索</button>
-      </form>
-      <div id="search-results" class="song-list card-list"><div class="empty">输入关键词，聚合搜索各大平台</div></div>
-    </section>
-
-    <!-- 本地音乐 -->
-    <section class="view" id="view-local">
-      <h1 class="view-title">本地音乐</h1>
-      <div class="toolbar">
-        <input id="local-filter" type="search" placeholder="过滤本地歌曲…" autocomplete="off">
-        <button class="primary-btn" id="scan-btn">扫描音乐库</button>
+      <div class="discover-tabs" role="tablist">
+        <button class="dtab active" data-dtab="recommend" data-i18n="recommend">推荐</button>
+        <button class="dtab" data-dtab="rank" data-i18n="rank">排行</button>
+        <button class="dtab" data-dtab="playlists" data-i18n="playlists">歌单</button>
+        <button class="dtab" data-dtab="artists" data-i18n="artists">歌手</button>
+        <button class="dtab" data-dtab="categories" data-i18n="categories">分类</button>
       </div>
-      <div id="local-songs" class="song-list card-list"><div class="empty">加载中…</div></div>
-    </section>
 
-    <!-- OpenList 云端 -->
-    <section class="view" id="view-openlist">
-      <h1 class="view-title">OpenList云端</h1>
-      <div class="breadcrumb" id="openlist-breadcrumb"></div>
-      <div class="toolbar">
-        <button class="ghost-btn" id="openlist-up">← 上级目录</button>
-        <button class="ghost-btn" id="openlist-refresh">刷新</button>
-        <span class="muted" id="openlist-path-label">/</span>
-      </div>
-      <div id="openlist-list" class="song-list card-list"><div class="empty">加载中…</div></div>
-    </section>
-
-    <!-- 我的歌单 -->
-    <section class="view" id="view-playlists">
-      <h1 class="view-title">我的歌单</h1>
-      <form class="search-bar" id="playlist-create-form">
-        <input id="playlist-name-input" type="text" placeholder="新歌单名称…" autocomplete="off" maxlength="80">
-        <button type="submit" class="primary-btn">新建歌单</button>
-      </form>
-      <div id="playlist-list" class="playlist-grid"><div class="empty">加载中…</div></div>
-      <div id="playlist-detail" hidden>
-        <div class="section-head">
-          <h2 id="playlist-detail-title"></h2>
-          <button class="text-btn" id="playlist-detail-close">返回歌单列表</button>
+      <div class="dpanel active" id="dpanel-recommend">
+        <button class="hero-banner" id="hero-banner">
+          <span class="hero-tag" data-i18n="newRelease">新歌首发</span>
+          <span class="hero-title" data-i18n="heroTitle">华语乐坛精选</span>
+          <span class="hero-sub" data-i18n="heroSub">本周必听 · 热门新歌</span>
+          <span class="hero-dots">● ○ ○</span>
+        </button>
+        <div class="quick-row">
+          <button class="quick-item" data-quick="daily"><span class="quick-ico q1">▦</span><span data-i18n="daily">每日推荐</span></button>
+          <button class="quick-item" data-quick="fm"><span class="quick-ico q2">((•))</span><span data-i18n="fm">私人FM</span></button>
+          <button class="quick-item" data-quick="rank"><span class="quick-ico q3">▥</span><span data-i18n="charts">排行榜</span></button>
+          <button class="quick-item" data-quick="new"><span class="quick-ico q4">♪</span><span data-i18n="newSongs">新歌</span></button>
+          <button class="quick-item" data-quick="mv"><span class="quick-ico q5">▶</span><span>MV</span></button>
         </div>
-        <div id="playlist-detail-songs" class="song-list card-list"></div>
+        <div id="foryou-wrap">
+          <div class="section-head"><h2 data-i18n="forYou">为你推荐</h2></div>
+          <div id="foryou-songs" class="song-list card-list"><div class="empty">登录并收藏几首歌后，这里按你的口味推荐</div></div>
+        </div>
+        <div class="section-head"><h2 data-i18n="recPlaylists">推荐歌单</h2><button class="text-btn" id="discover-refresh" data-i18n="refresh">刷新</button></div>
+        <div id="album-grid" class="album-grid"><div class="empty">加载中…</div></div>
+        <div class="section-head"><h2 id="discover-list-title">热门歌曲</h2></div>
+        <div id="discover-songs" class="song-list card-list"><div class="empty">加载中…</div></div>
+      </div>
+
+      <div class="dpanel" id="dpanel-rank">
+        <div class="section-head"><h2 data-i18n="charts">排行榜</h2>
+          <span class="chart-tabs">
+            <button class="text-btn chart-tab active" data-chart="hot">热歌</button>
+            <button class="text-btn chart-tab" data-chart="new">新歌</button>
+            <button class="text-btn chart-tab" data-chart="rising">飙升</button>
+          </span>
+        </div>
+        <div id="rank-songs" class="song-list card-list"><div class="empty">加载中…</div></div>
+      </div>
+
+      <div class="dpanel" id="dpanel-playlists">
+        <div class="section-head"><h2 data-i18n="recPlaylists">推荐歌单</h2></div>
+        <div id="discover-playlists-grid" class="album-grid"><div class="empty">加载中…</div></div>
+        <div class="section-head" id="discover-playlist-detail-head" hidden><h2 id="discover-playlist-title"></h2></div>
+        <div id="discover-playlist-songs" class="song-list card-list" hidden></div>
+      </div>
+
+      <div class="dpanel" id="dpanel-artists">
+        <div class="section-head"><h2 data-i18n="hotArtists">热门歌手</h2></div>
+        <p class="muted small" data-i18n="artistsNote">按当前热门歌曲中出现的歌手聚合，点歌手搜索其歌曲。</p>
+        <div id="artist-grid" class="artist-grid"><div class="empty">加载中…</div></div>
+      </div>
+
+      <div class="dpanel" id="dpanel-categories">
+        <div class="section-head"><h2 data-i18n="categories">分类</h2></div>
+        <div id="category-tree" class="category-tree"><div class="empty">加载中…</div></div>
+        <div class="section-head" id="category-detail-head" hidden>
+          <h2 id="category-title"></h2><span class="muted small" id="category-count"></span>
+        </div>
+        <div id="category-songs" class="song-list card-list" hidden></div>
       </div>
     </section>
 
-    <!-- 设置 -->
-    <section class="view" id="view-settings">
-      <h1 class="view-title">设置</h1>
+    <!-- 搜索 -->
+    <section class="view" id="view-search">
+      <form class="search-bar search-top" id="search-form">
+        <button type="button" class="icon-btn" id="search-back" aria-label="返回">‹</button>
+        <input id="search-input" type="search" placeholder="搜索歌曲、歌手、歌单" autocomplete="off">
+        <button type="button" class="text-btn" id="search-cancel" data-i18n="cancel">取消</button>
+        <button type="submit" class="primary-btn" data-i18n="search">搜索</button>
+      </form>
+      <div id="search-history-wrap" hidden>
+        <div class="section-head"><h2 class="small-title" data-i18n="searchHistory">搜索历史</h2><button class="text-btn" id="search-history-clear" data-i18n="clear">清除</button></div>
+        <div id="search-history" class="category-grid"></div>
+      </div>
+      <div class="search-tabs" role="tablist">
+        <button class="stab active" data-stab="song" data-i18n="songs">歌曲</button>
+        <button class="stab" data-stab="mv">MV</button>
+      </div>
+      <div id="search-results" class="song-list card-list"><div class="empty">输入关键词，聚合搜索各大平台</div></div>
+      <div id="mv-results" class="mv-grid" hidden><div class="empty">搜索后在这里看 MV</div></div>
+    </section>
+
+    <!-- 曲库：本地 + 云端歌曲（扁平列表，不显示文件夹/路径） -->
+    <section class="view" id="view-library">
+      <h1 class="view-title" data-i18n="library">曲库</h1>
+      <div class="toolbar">
+        <input id="local-filter" type="search" placeholder="过滤曲库歌曲…" autocomplete="off">
+        <button class="ghost-btn" id="library-refresh" data-i18n="refresh">刷新</button>
+      </div>
+      <div id="library-guest" class="card-list empty" hidden>
+        <p data-i18n="libraryGuest">登录后查看本地与云端歌曲</p>
+        <button class="primary-btn" id="library-login-btn" data-i18n="login">登录</button>
+      </div>
+      <div id="library-body">
+        <div class="section-head"><h2 data-i18n="localSongs">本地歌曲</h2><span class="muted small" id="local-count"></span></div>
+        <div id="local-songs" class="song-list card-list"><div class="empty">加载中…</div></div>
+        <div class="section-head"><h2 data-i18n="cloudSongs">云端歌曲</h2><span class="muted small" id="cloud-count"></span></div>
+        <div id="cloud-songs" class="song-list card-list"><div class="empty">加载中…</div></div>
+      </div>
+    </section>
+
+    <!-- 歌单 -->
+    <section class="view" id="view-playlists">
+      <h1 class="view-title" data-i18n="playlists">歌单</h1>
+      <div id="playlists-guest">
+        <div class="section-head"><h2 data-i18n="recPlaylists">推荐歌单</h2></div>
+        <div id="guest-playlists-grid" class="album-grid"><div class="empty">加载中…</div></div>
+        <div class="card-list empty guest-cta">
+          <p data-i18n="playlistsGuest">登录后创建自己的歌单、收藏歌曲</p>
+          <button class="primary-btn" id="playlists-login-btn" data-i18n="login">登录</button>
+        </div>
+      </div>
+      <div id="playlists-mine" hidden>
+        <form class="search-bar" id="playlist-create-form">
+          <input id="playlist-name-input" type="text" placeholder="新歌单名称…" autocomplete="off" maxlength="80">
+          <button type="submit" class="primary-btn" data-i18n="newPlaylist">新建歌单</button>
+        </form>
+        <div id="playlist-list" class="playlist-grid"><div class="empty">加载中…</div></div>
+        <div id="playlist-detail" hidden>
+          <div class="section-head">
+            <h2 id="playlist-detail-title"></h2>
+            <button class="text-btn" id="playlist-detail-close" data-i18n="backToPlaylists">返回歌单列表</button>
+          </div>
+          <div id="playlist-detail-songs" class="song-list card-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 我的 -->
+    <section class="view" id="view-mine">
+      <div class="mine-head" id="mine-head"></div>
+      <div class="mine-stats" id="mine-stats"></div>
+
+      <div class="mine-card" id="mine-detail-card" hidden>
+        <div class="section-head"><h2 id="mine-detail-title"></h2>
+          <span><button class="text-btn" id="mine-detail-clear" hidden data-i18n="clear">清除</button>
+          <button class="text-btn" id="mine-detail-close" data-i18n="close">关闭</button></span>
+        </div>
+        <div id="mine-detail-list" class="song-list"></div>
+      </div>
+
+      <div class="mine-card" id="account-card" hidden>
+        <h2 class="mine-card-title" data-i18n="accountSettings">账号设置</h2>
+        <form id="profile-form" class="inline-form">
+          <label><span data-i18n="nickname">昵称</span><input id="profile-nickname" type="text" maxlength="40" autocomplete="nickname"></label>
+          <button type="submit" class="primary-btn" data-i18n="save">保存</button>
+        </form>
+        <form id="password-form" class="inline-form">
+          <label><span data-i18n="currentPassword">当前密码</span><input id="password-current" type="password" autocomplete="current-password"></label>
+          <label><span data-i18n="newPassword">新密码</span><input id="password-new" type="password" autocomplete="new-password"></label>
+          <button type="submit" class="ghost-btn" data-i18n="changePassword">修改密码</button>
+        </form>
+      </div>
+
+      <div class="mine-card" id="prefs-card">
+        <h2 class="mine-card-title"><span data-i18n="playbackSettings">播放设置</span>
+          <span class="muted small" id="prefs-scope"></span></h2>
+        <div class="pref-rows">
+          <label class="pref-row"><span data-i18n="theme">主题</span>
+            <select id="pref-theme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+          <label class="pref-row"><span data-i18n="language">语言</span>
+            <select id="pref-language"><option value="zh">中文</option><option value="en">English</option></select></label>
+          <label class="pref-row"><span data-i18n="volume">音量</span>
+            <input type="range" id="pref-volume" min="0" max="100" value="80"></label>
+          <label class="pref-row"><span data-i18n="playMode">播放模式</span>
+            <select id="pref-mode"><option value="sequential">顺序播放</option><option value="shuffle">随机播放</option><option value="repeat">单曲循环</option></select></label>
+          <label class="pref-row"><span data-i18n="sleepTimer">定时关闭</span>
+            <select id="pref-sleep"><option value="0">关闭</option><option value="15">15 分钟</option><option value="30">30 分钟</option><option value="45">45 分钟</option><option value="60">60 分钟</option><option value="90">90 分钟</option></select></label>
+          <label class="pref-row"><span data-i18n="lyricSize">歌词字号</span>
+            <input type="range" id="pref-lyric-size" min="13" max="26" step="1" value="17"></label>
+          <label class="pref-row"><span data-i18n="coverAnim">封面动画</span>
+            <input type="checkbox" id="pref-cover-anim" checked></label>
+          <label class="pref-row"><span data-i18n="searchHistoryToggle">记录搜索历史</span>
+            <span class="pref-inline"><button type="button" class="ghost-btn clear-btn" id="pref-history-clear" data-i18n="clearHistory">清除历史</button>
+            <input type="checkbox" id="pref-search-history" checked></span></label>
+          <label class="pref-row"><span data-i18n="categoryPref">分类偏好</span>
+            <select id="pref-category"><option value="">无偏好</option></select></label>
+        </div>
+      </div>
+
+      <button class="admin-entry admin-only" id="mine-admin-entry" hidden>
+        <span class="admin-entry-ico">⚙</span>
+        <span class="admin-entry-text"><strong><span data-i18n="adminSettings">后台设置（管理员）</span> <em>ADMIN</em></strong>
+        <small data-i18n="adminHint">音源、云盘、音乐目录只在后台配置，前台不显示云端文件夹</small></span>
+        <span>›</span>
+      </button>
+      <button class="logout-btn" id="logout-btn" hidden data-i18n="logout">退出登录</button>
+    </section>
+
+    <!-- 管理员后台 -->
+    <section class="view" id="view-admin">
+      <h1 class="view-title" data-i18n="admin">管理员后台</h1>
+      <div class="mine-card">
+        <h2 class="mine-card-title" data-i18n="registration">注册开关</h2>
+        <label class="pref-row"><span data-i18n="registrationOpen">开放新用户注册</span><input type="checkbox" id="admin-registration"></label>
+        <div class="toolbar"><button class="primary-btn" id="scan-btn" data-i18n="scanLibrary">扫描音乐库</button></div>
+      </div>
+      <div class="mine-card">
+        <h2 class="mine-card-title" data-i18n="userManagement">用户管理</h2>
+        <div id="admin-users"><div class="empty">加载中…</div></div>
+      </div>
       <form id="settings-form" class="settings-card">
+        <h2 class="mine-card-title" data-i18n="serverSettings">服务器设置</h2>
         <label>本地音乐目录<input name="music_dir" type="text" placeholder="/music" autocomplete="off"></label>
         <h3>OpenList</h3>
         <label>OpenList 地址<input name="openlist_url" type="url" placeholder="https://example.com" autocomplete="off"></label>
@@ -139,13 +295,16 @@
         <label>OpenList 根路径<input name="openlist_root" type="text" placeholder="/dav/webdav/music" autocomplete="off"></label>
         <label>音乐文件后缀<input name="openlist_exts" type="text" placeholder="mp3,flac,m4a,ogg,wav" autocomplete="off"></label>
         <label>OpenList 密码<input name="openlist_password" type="password" placeholder="留空表示不修改" autocomplete="new-password"></label>
+        <div class="clear-row"><button type="button" class="ghost-btn clear-btn" id="clear-openlist-password-btn">清除已保存的 OpenList 密码</button></div>
         <h3>Subsonic</h3>
         <label>Subsonic 用户名<input name="subsonic_username" type="text" autocomplete="off"></label>
         <label>Subsonic 密码<input name="subsonic_password" type="password" placeholder="留空表示不修改" autocomplete="new-password"></label>
+        <div class="clear-row"><button type="button" class="ghost-btn clear-btn" id="clear-subsonic-password-btn">清除已保存的 Subsonic 密码</button></div>
         <h3>聚合解析（LX 音源）</h3>
         <label>LX 音源脚本 URL<input name="lx_source_url" type="url" placeholder="https://…/latest.js" autocomplete="off"></label>
         <label>或上传音源文件<input name="lx_source_file" type="file" accept=".js"></label>
         <p class="muted small" id="lx-file-state"></p>
+        <div class="clear-row"><button type="button" class="ghost-btn clear-btn" id="clear-lx-btn">清除已上传的 LX 音源脚本</button></div>
         <label>解析源 URL 模板（备用）<input name="resolve_url_template" type="text" placeholder="https://…/{source}/{id}" autocomplete="off"></label>
         <p class="muted small">密码留空表示不修改；已设置的密码不会回显。</p>
         <button type="submit" class="primary-btn" id="settings-save">保存设置</button>
@@ -154,7 +313,6 @@
   </main>
 </div>
 
-<!-- 底部播放栏（桌面）/ 迷你播放器（手机） -->
 <footer id="player-bar">
   <div class="player-song" id="player-song">
     <div class="player-cover"><span>♪</span><img id="player-cover-img" alt="" hidden></div>
@@ -167,7 +325,7 @@
   </div>
   <div class="player-center">
     <div class="player-controls">
-      <button class="icon-btn" id="mode-btn" title="播放模式：顺序播放" aria-label="播放模式">⇄</button>
+      <button class="icon-btn" id="mode-btn" title="播放模式" aria-label="播放模式">⇄</button>
       <button class="icon-btn" id="prev-btn" title="上一首" aria-label="上一首">⏮</button>
       <button class="play-btn" id="play-btn" title="播放/暂停" aria-label="播放/暂停">▶</button>
       <button class="icon-btn" id="next-btn" title="下一首" aria-label="下一首">⏭</button>
@@ -185,15 +343,31 @@
   </div>
 </footer>
 
-<!-- 手机端底部标签栏 -->
 <nav id="tab-bar">
-  <button class="tab-item active" data-view="discover"><span>◎</span>发现</button>
-  <button class="tab-item" data-view="search"><span>⌕</span>搜索</button>
-  <button class="tab-item" data-view="local"><span>♫</span>本地</button>
-  <button class="tab-item" data-view="openlist"><span>☁</span>云端</button>
-  <button class="tab-item" data-view="playlists"><span>☰</span>歌单</button>
-  <button class="tab-item" data-view="settings"><span>⚙</span>设置</button>
+  <button class="tab-item active" data-view="discover"><span>◎</span><em data-i18n="discover">发现</em></button>
+  <button class="tab-item" data-view="search"><span>⌕</span><em data-i18n="search">搜索</em></button>
+  <button class="tab-item" data-view="playlists"><span>♫</span><em data-i18n="playlists">歌单</em></button>
+  <button class="tab-item" data-view="mine"><span>◉</span><em data-i18n="mine">我的</em></button>
 </nav>
+
+<!-- 登录 / 注册 -->
+<div id="auth-mask" hidden>
+  <div id="auth-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <div class="modal-head"><span id="auth-title">MusicHub</span><button class="icon-btn" id="auth-close" aria-label="关闭">✕</button></div>
+    <p class="muted small" id="auth-hint"></p>
+    <div class="search-tabs auth-tabs">
+      <button class="stab active" data-auth-tab="login" data-i18n="login">登录</button>
+      <button class="stab" data-auth-tab="register" data-i18n="register">注册</button>
+    </div>
+    <form id="auth-form" class="auth-form">
+      <label id="auth-nickname-row" hidden><span data-i18n="nickname">昵称</span><input id="auth-nickname" type="text" maxlength="40" autocomplete="nickname" placeholder="选填"></label>
+      <label><span data-i18n="username">用户名</span><input id="auth-username" type="text" autocomplete="username" required></label>
+      <label><span data-i18n="password">密码</span><input id="auth-password" type="password" autocomplete="current-password" required></label>
+      <p class="auth-error" id="auth-error" hidden></p>
+      <button type="submit" class="primary-btn auth-submit" id="auth-submit">登录</button>
+    </form>
+  </div>
+</div>
 
 <!-- 加入歌单弹窗 -->
 <div id="modal-mask" hidden>

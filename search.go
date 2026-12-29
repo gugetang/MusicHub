@@ -21,10 +21,14 @@ type SearchResult struct {
 	Album    string `json:"album"`
 	Duration int    `json:"dt"`
 	Cover    string `json:"cover"`
+	Image    string `json:"image,omitempty"`
+	Type     string `json:"type,omitempty"`
 	MVID     string `json:"mvid,omitempty"`
 }
 
-var searchHTTP = &http.Client{Timeout: 8 * time.Second}
+// 固定官方 API（搜索/歌词/MV/发现）host 写死在代码里；仍走安全拨号，
+// 官方域名是公网不受影响，但 DNS 被劫持/重定向到内网时会被挡住。
+var searchHTTP = safeHTTPClient(8 * time.Second)
 
 func httpGetJSON(urlStr string, headers map[string]string, out any) error {
 	req, err := http.NewRequest(http.MethodGet, urlStr, nil)
@@ -76,7 +80,58 @@ func aggregateSearch(keyword string) []SearchResult {
 	for _, r := range results {
 		all = append(all, r...)
 	}
-	return dedupeResults(all)
+	out := dedupeResults(all)
+	for i := range out {
+		out[i].Type = "song"
+		if out[i].Image == "" {
+			out[i].Image = out[i].Cover
+		}
+	}
+	return out
+}
+
+// aggregateMVSearch MV 搜索（与歌曲搜索分开）：网易云 MV 接口，封面图供前端画面展示。
+func aggregateMVSearch(keyword string) []SearchResult {
+	results, err := searchNeteaseMV(keyword)
+	if err != nil || results == nil {
+		return []SearchResult{}
+	}
+	return dedupeResults(results)
+}
+
+func searchNeteaseMV(kw string) ([]SearchResult, error) {
+	u := "https://music.163.com/api/cloudsearch/pc?s=" + url.QueryEscape(kw) + "&type=1004&offset=0&limit=30"
+	var out struct {
+		Result struct {
+			MVs []struct {
+				ID         int64  `json:"id"`
+				Name       string `json:"name"`
+				Duration   int    `json:"duration"`
+				ArtistName string `json:"artistName"`
+				Cover      string `json:"cover"`
+				Artists    []struct {
+					Name string `json:"name"`
+				} `json:"artists"`
+			} `json:"mvs"`
+		} `json:"result"`
+	}
+	if err := httpGetJSON(u, map[string]string{"Referer": "https://music.163.com/"}, &out); err != nil {
+		return nil, err
+	}
+	res := []SearchResult{}
+	for _, mv := range out.Result.MVs {
+		artist := mv.ArtistName
+		if artist == "" && len(mv.Artists) > 0 {
+			artist = mv.Artists[0].Name
+		}
+		id := strconv.FormatInt(mv.ID, 10)
+		res = append(res, SearchResult{
+			ID: id, Source: "netease", Title: mv.Name, Artist: artist,
+			Duration: mv.Duration / 1000, Cover: mv.Cover, Image: mv.Cover,
+			Type: "mv", MVID: id,
+		})
+	}
+	return res, nil
 }
 
 func dedupeResults(in []SearchResult) []SearchResult {
@@ -309,25 +364,38 @@ func resolvePlayURL(template, source, id string) (string, error) {
 	}
 	u := strings.ReplaceAll(template, "{source}", url.PathEscape(source))
 	u = strings.ReplaceAll(u, "{id}", url.PathEscape(id))
+	// 模板是用户配置的任意 URL：走安全 client，模板本身与返回的播放 URL 都校验
+	if _, err := validateOutboundURL(u); err != nil {
+		return "", fmt.Errorf("解析接口 URL 无效: %v", err)
+	}
 	req, err := http.NewRequest(http.MethodGet, u, nil)
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("User-Agent", "MusicHub/1.0")
-	resp, err := searchHTTP.Do(req)
+	resp, err := safeHTTPClient(10 * time.Second).Do(req)
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != 200 {
+		return "", fmt.Errorf("解析源 HTTP %d", resp.StatusCode)
+	}
+	data, err := readAllLimited(resp.Body, 1<<20)
+	if err != nil {
+		return "", err
+	}
 	var out struct {
 		URL string `json:"url"`
 	}
 	if err := json.Unmarshal(data, &out); err == nil && out.URL != "" {
+		if _, err := validateOutboundURL(out.URL); err != nil {
+			return "", fmt.Errorf("解析源返回的播放链接无效: %v", err)
+		}
 		return out.URL, nil
 	}
 	text := strings.TrimSpace(string(data))
-	if strings.HasPrefix(text, "http") {
+	if _, err := validateOutboundURL(text); err == nil {
 		return text, nil
 	}
 	return "", fmt.Errorf("解析源未返回播放链接")

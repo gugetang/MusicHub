@@ -3,23 +3,23 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"mime"
 	"net/http"
 	"net/url"
 	"path"
 	"strings"
+	"time"
 )
+
+const maxDownloadBytes = 200 << 20
 
 // resolveSongURL 按设置解析在线歌曲直链（与 /api/resolve 同逻辑）
 func resolveSongURL(store *Store, source, id, name, singer string) (string, error) {
-	lxSongName = name
-	lxSongSinger = singer
 	if script := store.getSetting("lx_source_script", ""); script != "" {
-		return resolveLXScript(script, source, id)
+		return resolveLXScript(script, source, id, name, singer)
 	}
 	if scriptURL := store.getSetting("lx_source_url", envOr("LX_SOURCE_URL", "")); scriptURL != "" {
-		return resolveLX(scriptURL, source, id)
+		return resolveLX(scriptURL, source, id, name, singer)
 	}
 	tpl := store.getSetting("resolve_url_template", envOr("RESOLVE_URL_TEMPLATE", ""))
 	return resolvePlayURL(tpl, source, id)
@@ -63,7 +63,15 @@ func fetchSong(store *Store, source, id, name, singer, stream string) (data []by
 	if strings.HasPrefix(u, "/") {
 		return nil, "", fmt.Errorf("本地/OpenList 歌曲请直接在原位置下载")
 	}
-	resp, err := http.Get(u)
+	if _, err := validateOutboundURL(u); err != nil {
+		return nil, "", err
+	}
+	req, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36")
+	resp, err := safeHTTPClient(10 * time.Minute).Do(req)
 	if err != nil {
 		return nil, "", err
 	}
@@ -71,9 +79,13 @@ func fetchSong(store *Store, source, id, name, singer, stream string) (data []by
 	if resp.StatusCode != 200 {
 		return nil, "", fmt.Errorf("下载失败 HTTP %d", resp.StatusCode)
 	}
-	data, err = io.ReadAll(io.LimitReader(resp.Body, 200<<20))
+	if resp.ContentLength > maxDownloadBytes {
+		return nil, "", fmt.Errorf("文件超过下载上限 %d MB", maxDownloadBytes>>20)
+	}
+	// 超限明确报错，绝不把截断的文件当完整歌曲上传/保存
+	data, err = readAllLimited(resp.Body, maxDownloadBytes)
 	if err != nil {
-		return nil, "", err
+		return nil, "", fmt.Errorf("文件超过下载上限 %d MB", maxDownloadBytes>>20)
 	}
 	if len(data) == 0 {
 		return nil, "", fmt.Errorf("下载内容为空")
@@ -87,7 +99,7 @@ func fetchSong(store *Store, source, id, name, singer, stream string) (data []by
 
 func registerDownloadHandlers(mux *http.ServeMux, app *App, store *Store) {
 	// 下载到本地（浏览器保存）
-	mux.HandleFunc("/api/download", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/download", app.requireUser(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		data, fileName, err := fetchSong(store, q.Get("source"), q.Get("id"), q.Get("name"), q.Get("singer"), q.Get("stream"))
 		if err != nil {
@@ -98,10 +110,10 @@ func registerDownloadHandlers(mux *http.ServeMux, app *App, store *Store) {
 		w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(fileName))
 		w.Header().Set("Content-Length", fmt.Sprint(len(data)))
 		_, _ = w.Write(data)
-	})
+	}))
 
-	// 上传到 OpenList 云盘根路径
-	mux.HandleFunc("/api/upload-cloud", func(w http.ResponseWriter, r *http.Request) {
+	// 上传到 OpenList 云盘根路径（仅管理员；响应不暴露云端路径）
+	mux.HandleFunc("/api/upload-cloud", app.requireAdmin(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, 405, map[string]string{"error": "method not allowed"})
 			return
@@ -123,12 +135,12 @@ func registerDownloadHandlers(mux *http.ServeMux, app *App, store *Store) {
 			return
 		}
 		app.syncOpenListConfig()
-		root := store.getSetting("openlist_root", envOr("OPENLIST_ROOT", "/"))
+		root := normalizeOpenListRoot(store.getSetting("openlist_root", envOr("OPENLIST_ROOT", "/")))
 		dest := strings.TrimRight(root, "/") + "/" + fileName
 		if err := app.openlist.upload(dest, data); err != nil {
 			writeJSON(w, 502, map[string]string{"error": err.Error()})
 			return
 		}
-		writeJSON(w, 200, map[string]any{"ok": true, "path": dest, "size": len(data)})
-	})
+		writeJSON(w, 200, map[string]any{"ok": true, "name": fileName, "size": len(data)})
+	}))
 }

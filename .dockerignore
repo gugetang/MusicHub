@@ -1,0 +1,33 @@
+# VCS 与 CI 元数据
+.git
+.github
+
+# 本地运行数据（通过 volume 挂载，不进镜像/构建上下文）
+data/
+music/
+
+# SQLite 数据库及 WAL/SHM
+*.db
+*.db-wal
+*.db-shm
+*.wal
+*.shm
+**/*.db
+**/*.db-wal
+**/*.db-shm
+
+# 本地构建产物
+musichub
+musichub.exe
+*.exe
+
+# 本地环境与编辑器文件
+.env
+.env.*
+!.env.example
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
