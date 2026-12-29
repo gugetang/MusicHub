@@ -284,7 +284,7 @@ func newMux(app *App) http.Handler {
 			return
 		}
 		if _, err := validateOutboundURL(u); err != nil {
-			writeJSON(w, 502, map[string]string{"error": "解析源返回的播放链接无效"})
+			writeJSON(w, 502, map[string]string{"error": "LX 音源返回的播放链接无效"})
 			return
 		}
 		writeJSON(w, 200, map[string]string{"url": u})
@@ -529,7 +529,6 @@ func registerSettingsHandler(mux *http.ServeMux, app *App) {
 				"openlist_token_set":    store.getSetting("openlist_token", envOr("OPENLIST_TOKEN", "")) != "",
 				"subsonic_username":     store.getSetting("subsonic_username", envOr("SUBSONIC_USERNAME", "admin")),
 				"subsonic_password_set": store.getSetting("subsonic_password", envOr("SUBSONIC_PASSWORD", "")) != "",
-				"resolve_url_template":  store.getSetting("resolve_url_template", envOr("RESOLVE_URL_TEMPLATE", "")),
 				"lx_source_url":         store.getSetting("lx_source_url", envOr("LX_SOURCE_URL", "")),
 				"lx_source_file_set":    store.getSetting("lx_source_script", "") != "",
 			})
@@ -547,7 +546,6 @@ func registerSettingsHandler(mux *http.ServeMux, app *App) {
 			OpenListToken       *string `json:"openlist_token"`
 			SubsonicUsername    *string `json:"subsonic_username"`
 			SubsonicPassword    *string `json:"subsonic_password"`
-			ResolveURLTemplate  *string `json:"resolve_url_template"`
 			LXSourceURL         *string `json:"lx_source_url"`
 			LXSourceScript      *string `json:"lx_source_script"`
 			ClearLXSourceScript bool    `json:"clear_lx_source_script"`
@@ -569,13 +567,6 @@ func registerSettingsHandler(mux *http.ServeMux, app *App) {
 				}
 			}
 		}
-		if body.ResolveURLTemplate != nil && strings.TrimSpace(*body.ResolveURLTemplate) != "" {
-			tpl := strings.TrimSpace(*body.ResolveURLTemplate)
-			if !strings.HasPrefix(tpl, "http://") && !strings.HasPrefix(tpl, "https://") {
-				writeJSON(w, 400, map[string]string{"error": "resolve_url_template 须以 http:// 或 https:// 开头"})
-				return
-			}
-		}
 		if body.LXSourceScript != nil && len(*body.LXSourceScript) > lxMaxScript {
 			writeJSON(w, 400, map[string]string{"error": "音源脚本过大"})
 			return
@@ -591,7 +582,6 @@ func registerSettingsHandler(mux *http.ServeMux, app *App) {
 		setIf("openlist_root", body.OpenListRoot)
 		setIf("openlist_exts", body.OpenListExts)
 		setIf("subsonic_username", body.SubsonicUsername)
-		setIf("resolve_url_template", body.ResolveURLTemplate)
 		setIf("lx_source_url", body.LXSourceURL)
 		setIf("lx_source_script", body.LXSourceScript)
 		if body.ClearLXSourceScript && (body.LXSourceScript == nil || *body.LXSourceScript == "") {

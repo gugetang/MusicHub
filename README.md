@@ -27,15 +27,14 @@
 - **OpenList 云端**：管理员在后台设置 OpenList 地址、Token、根目录（root）和音频扩展名（exts）；登录用户看到的是递归扫描后的**扁平歌曲列表**（不显示云端文件夹与路径，播放走不透明 ID 的 `/api/cloud/stream/{id}`），原始目录列表接口仅管理员可用
 - **Subsonic 接口**：`/rest/*.view`，供第三方 Subsonic 客户端连接。支持方法：`ping`、`getLicense`、`getMusicFolders`、`getIndexes`、`getArtists`、`getArtist`、`getAlbum`、`getAlbumList2`、`getSong`、`search3`、`stream`、`download`、`getCoverArt`、`getPlaylists`、`getPlaylist`。**只索引本地音乐**（不包含 OpenList 云端和在线搜索结果）。认证优先使用注册邮箱账号（`u` 填邮箱、`p` 填密码， 明文或 `enc:hex`，按用户隔离歌单；因注册密码只存哈希，**注册用户不支持 `t`/`s`**），旧配置的 Subsonic 用户名密码仍兼容 `u`/`p` 与 `t`/`s`，并视为管理员数据
 
-### 在线播放解析（LX / 解析模板）
+### 在线播放解析（LX 音源）
 
 聚合搜索和发现页的歌曲元数据来自各平台，播放直链按以下**优先级**解析：
 
 1. **上传的 LX 音源脚本**（设置里上传/粘贴的脚本内容）
 2. **LX 音源脚本 URL**（设置里填写，或环境变量 `LX_SOURCE_URL`）
-3. **解析接口 URL 模板**（设置里填写，或环境变量 `RESOLVE_URL_TEMPLATE`；含 `{source}` / `{id}` 占位，接口返回 JSON `{"url":"..."}` 或纯文本 URL）
 
-三者都未配置时，点击播放会提示先配置。再次提醒：LX 脚本在服务端执行，只用可信源。
+两者都未配置时，点击播放会提示「未配置 LX 音源」。再次提醒：LX 脚本在服务端执行，只用可信源。
 
 ## 使用说明
 
@@ -47,7 +46,7 @@ http://IP或域名:9528/
 
 1. **本地音乐**：把音乐文件放进 `music` 目录，管理员在后台点「扫描音乐库」（启动时也会自动扫描）
 2. **注册/登录**：首个注册用户为管理员；管理员在后台设置里填 OpenList 地址、Token，可选填根目录（root，默认 `/`）和扩展名过滤（exts，默认 `mp3,flac,m4a,ogg,wav,aac,opus`），登录用户在曲库直接看到扁平云端歌曲列表播放，前台不显示文件夹与路径
-3. **聚合搜索 / 发现**：直接搜索或从发现页点歌；播放需先按上文配置 LX 音源或解析模板
+3. **聚合搜索 / 发现**：直接搜索或从发现页点歌；播放需先按上文配置 LX 音源
 4. **Subsonic**：客户端用注册邮箱与密码连接（`u` 填邮箱）（服务器地址 `http://IP:9528`，只包含本地音乐；客户端需支持 `u`/`p` 认证），或继续用设置里的旧 Subsonic 用户名密码
 5. **后台播放**：播放后切到其他 App 或锁屏，音乐继续播放；锁屏/通知栏可控制上一首/下一首/暂停。注意 iOS Safari 需添加到主屏幕后后台播放更稳定，且不要手动杀掉浏览器
 6. **添加到主屏幕（PWA）**：**PWA/Service Worker 需要 HTTPS**（或 localhost），纯 http 的 IP 访问无法安装、离线缓存也不生效。配好 HTTPS 反代后：手机浏览器打开页面 → 分享/菜单 → 「添加到主屏幕」；桌面 Chrome 点地址栏右侧安装图标。添加后从桌面图标打开，全屏运行
@@ -127,6 +126,5 @@ docker compose ps   # STATUS 显示 (healthy)
 | `OPENLIST_TOKEN` | 空 | OpenList Token（直连，不用用户名密码登录） |
 | `OPENLIST_ROOT` | `/` | OpenList 浏览根目录 |
 | `LX_SOURCE_URL` | 空 | LX 音源脚本 URL（服务端执行，只填可信源） |
-| `RESOLVE_URL_TEMPLATE` | 空 | 聚合搜索播放解析接口模板，含 `{source}` `{id}` |
 
 OpenList 的 exts（扩展名过滤）在设置页配置，无对应环境变量。

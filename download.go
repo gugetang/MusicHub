@@ -65,8 +65,7 @@ func resolveSongURLQuality(store *Store, source, id, name, singer, quality strin
 		}
 		return "", lastErr
 	}
-	tpl := store.getSetting("resolve_url_template", envOr("RESOLVE_URL_TEMPLATE", ""))
-	return resolvePlayURLQuality(tpl, source, id, normalizeQuality(quality))
+	return "", fmt.Errorf("未配置 LX 音源")
 }
 
 func safeFileName(name string) string {

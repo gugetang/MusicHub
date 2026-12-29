@@ -21,7 +21,6 @@ services:
       # OPENLIST_TOKEN: ""  # OpenList Token
       # OPENLIST_ROOT: "/"  # OpenList 浏览根目录
       # LX_SOURCE_URL: "https://example.com/lx-source.js"  # LX 音源脚本 URL（服务端执行，只填可信源）
-      # RESOLVE_URL_TEMPLATE: "https://example.com/resolve?source={source}&id={id}"  # 聚合搜索播放解析接口模板
     # 根文件系统只读；data 卷仍可写，临时文件走 tmpfs。
     read_only: true
     tmpfs:

@@ -228,7 +228,7 @@ async function resolveRawURL(song) {
   const data = await api('/api/resolve?source=' + encodeURIComponent(song.source) + '&id=' + encodeURIComponent(song.ref_id || song.id) + '&name=' + encodeURIComponent(song.title || '') + '&singer=' + encodeURIComponent(song.artist || '') + '&quality=' + encodeURIComponent(prefs.quality || 'high'));
   if (data.error) throw new Error(errText(data.error));
   const url = safeUrl(data.url);
-  if (!url) throw new Error(data.url ? '解析到的播放地址不合法' : '未配置解析源');
+  if (!url) throw new Error(data.url ? '解析到的播放地址不合法' : '未配置 LX 音源');
   return url;
 }
 async function resolveStream(song) {
@@ -1066,6 +1066,7 @@ $('#modal-create-form').addEventListener('submit', async e => {
 async function loadSettings(force) {
   const f = $('#settings-form');
   const snapshot = {};
+  const fields = ['music_dir', 'openlist_url', 'openlist_root', 'openlist_exts', 'subsonic_username', 'lx_source_url'];
   fields.forEach(k => { snapshot[k] = f[k].value; });
   const mySeq = ++seq.settings;
   try {
@@ -1079,7 +1080,6 @@ async function loadSettings(force) {
     apply('openlist_root', d.openlist_root || '/');
     apply('openlist_exts', d.openlist_exts || '');
     apply('subsonic_username', d.subsonic_username || '');
-    apply('resolve_url_template', d.resolve_url_template || '');
     apply('lx_source_url', d.lx_source_url || '');
     if (force || !settingsDirty) {
       f.openlist_token.value = '';
@@ -1137,7 +1137,6 @@ $('#settings-form').addEventListener('submit', async e => {
         openlist_token: f.openlist_token.value.trim(), // 空 = 不改
         subsonic_username: f.subsonic_username.value.trim(),
         subsonic_password: f.subsonic_password.value, // 空 = 不改
-        resolve_url_template: f.resolve_url_template.value.trim(),
         lx_source_url: f.lx_source_url.value.trim(),
         lx_source_script: f.lx_source_file.files[0] ? await f.lx_source_file.files[0].text() : undefined,
         // 明确清除（新密码/新脚本优先于清除标记）

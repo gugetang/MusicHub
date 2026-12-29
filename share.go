@@ -314,7 +314,7 @@ func (a *App) serveSharedSong(w http.ResponseWriter, r *http.Request, it Playlis
 			return
 		}
 		if _, err := validateOutboundURL(u); err != nil {
-			writeJSON(w, 502, map[string]string{"error": "解析源返回的播放链接无效"})
+			writeJSON(w, 502, map[string]string{"error": "LX 音源返回的播放链接无效"})
 			return
 		}
 		req, err := http.NewRequestWithContext(r.Context(), r.Method, u, nil)

@@ -281,12 +281,12 @@ func TestSettingsClearNotResurrectedByEnv(t *testing.T) {
 		t.Errorf("清空后 subsonic_password 被 env 复活")
 	}
 	// 旧版空字符串行 = 未设置，env 仍生效（存量兼容）
-	if _, err := app.store.db.Exec(`INSERT INTO settings(key,value) VALUES('resolve_url_template','')
+	if _, err := app.store.db.Exec(`INSERT INTO settings(key,value) VALUES('music_dir','')
 		ON CONFLICT(key) DO UPDATE SET value=''`); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("RESOLVE_URL_TEMPLATE", "https://env.example/{id}")
-	if got := app.store.getSetting("resolve_url_template", envOr("RESOLVE_URL_TEMPLATE", "")); got == "" {
+	t.Setenv("MUSIC_DIR", "/env/music")
+	if got := app.store.getSetting("music_dir", envOr("MUSIC_DIR", "")); got == "" {
 		t.Error("旧版空值行应按未设置处理")
 	}
 }

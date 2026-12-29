@@ -149,9 +149,12 @@ func TestDedupeResults(t *testing.T) {
 	}
 }
 
-func TestResolveNoTemplate(t *testing.T) {
-	if _, err := resolvePlayURL("", "netease", "1"); err == nil {
-		t.Error("expected error without template")
+func TestResolveNoLXSource(t *testing.T) {
+	t.Setenv("LX_SOURCE_URL", "")
+	app := testApp(t)
+	if _, err := resolveSongURL(app.store, "netease", "1", "歌", "歌手"); err == nil ||
+		!strings.Contains(err.Error(), "未配置 LX 音源") {
+		t.Errorf("未配 LX 应报未配置 LX 音源, got %v", err)
 	}
 }
 

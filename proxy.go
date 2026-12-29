@@ -17,7 +17,7 @@ import (
 // ---- 安全出站 HTTP（SSRF 防护）----
 //
 // 任意 URL 出站（/api/proxy、下载 stream、LX lx.request、LX 脚本 URL、
-// resolve 模板及其返回 URL）统一走这里：
+// LX 解析返回 URL）统一走这里：
 //   - 只允许 http/https，拒绝 userinfo 与空 host；
 //   - 拨号前解析域名，只拨校验过的公网 IP（防 DNS rebinding：解析与拨号
 //     用同一批 IP，不再二次解析）；TLS ServerName 仍为原域名（Transport 按
