@@ -573,3 +573,13 @@ body.share-mode #tab-bar{display:none}
 .topbar-search input{flex:1;min-width:0;border:none;outline:none;background:transparent;color:var(--text);font:inherit;font-size:14px;padding:0}
 .topbar-search input::placeholder{color:var(--muted)}
 .topbar-search:focus-within{box-shadow:0 0 0 3px rgba(250,45,72,.14)}
+
+/* 项目页脚 */
+.project-footer{display:flex;align-items:center;gap:4px;padding:10px 10px 0;color:var(--muted);font-size:12px;line-height:1.4;white-space:nowrap}
+.project-footer a{display:inline-flex;align-items:center;gap:4px;color:inherit;text-decoration:none;font-weight:650}
+.project-footer a:hover{color:var(--accent)}
+.project-footer svg{width:14px;height:14px;fill:currentColor;flex:none}
+.project-footer-mobile{display:none}
+@media (max-width:768px){
+  .project-footer-mobile{display:flex;justify-content:center;padding:28px 8px 0}
+}

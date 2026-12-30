@@ -128,3 +128,7 @@ docker compose ps   # STATUS 显示 (healthy)
 | `LX_SOURCE_URL` | 空 | LX 音源脚本 URL（服务端执行，只填可信源） |
 
 OpenList 的 exts（扩展名过滤）在设置页配置，无对应环境变量。
+
+---
+
+© 2026 MusicHub · [GitHub](https://github.com/gugetang/MusicHub)
